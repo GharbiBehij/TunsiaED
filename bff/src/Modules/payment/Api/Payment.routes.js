@@ -18,8 +18,8 @@ router.put('/:paymentId', authenticate, requireRole('admin'), paymentController.
 // ORCHESTRATED ROUTES - Cross-module purchase flow
 // Initiate purchase orchestrator - creates payment with validation
 router.post('/purchase/initiate', authenticate, paymentController.initiatePurchase);
-// Complete purchase orchestrator - creates transaction and enrollment
-router.post('/purchase/complete', authenticate, paymentController.completePurchase);
+// No client-callable completion: a purchase is fulfilled only after the gateway
+// confirms payment (webhook), never on the client's word (audit #1).
 // Purchase status orchestrator - returns complete purchase status
 router.get('/purchase/:paymentId/status', authenticate, paymentController.getPurchaseStatus);
 

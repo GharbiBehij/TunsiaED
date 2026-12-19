@@ -1,0 +1,260 @@
+// In-memory fakes for the external boundary (Firebase Auth) and the repository layer.
+// Use with vi.mock in each test file, e.g.
+//   vi.mock('../../src/config/firebase.js', async () => (await import('../support/fakes.js')).firebaseModule);
+//   vi.mock('../../src/Modules/payment/repository/Payment.repository.js', async () =>
+//     ({ paymentRepository: (await import('../support/fakes.js')).world.paymentRepository }));
+// Call world.reset() in beforeEach.
+
+let nextId = 1;
+const id = (prefix) => `${prefix}_${nextId++}`;
+
+export const world = {
+  tokens: new Map(), // token -> decoded claims
+  users: new Map(),
+  payments: new Map(),
+  courses: new Map(),
+  enrollments: [],
+  carts: new Map(),
+  transactions: new Map(),
+  emails: [],
+  claims: new Map(), // uid -> custom claims set through the Admin SDK
+
+  reset() {
+    this.tokens.clear();
+    this.users.clear();
+    this.payments.clear();
+    this.courses.clear();
+    this.enrollments.length = 0;
+    this.carts.clear();
+    this.transactions.clear();
+    this.emails.length = 0;
+    this.claims.clear();
+  },
+
+  /** Register a user and return the bearer token that authenticates as them. */
+  signIn(user, claims = {}) {
+    const token = `token-${user.uid}`;
+    this.users.set(user.uid, { ...user });
+    this.tokens.set(token, { uid: user.uid, email: user.email, ...claims });
+    return token;
+  },
+
+  addCourse(course) {
+    const raw = { isPublished: true, currency: 'TND', ...course };
+    this.courses.set(raw.courseId, raw);
+    return raw;
+  },
+
+  addPayment(payment) {
+    const raw = { paymentId: id('pay'), status: 'pending', currency: 'TND', createdAt: new Date(), ...payment };
+    this.payments.set(raw.paymentId, raw);
+    return raw;
+  },
+
+  userRepository: {
+    async onboard(uid, data) {
+      const existing = world.users.get(uid) || {};
+      const raw = { ...existing, uid, ...data };
+      world.users.set(uid, raw);
+      return raw;
+    },
+    async findByUid(uid) {
+      return world.users.get(uid) || null;
+    },
+    async updateProfile(uid, updates) {
+      const raw = { ...world.users.get(uid), ...updates };
+      world.users.set(uid, raw);
+      return raw;
+    },
+    async deleteProfile(uid) {
+      world.users.delete(uid);
+      return { message: 'User deleted successfully' };
+    },
+    async getAdmins() {
+      return [...world.users.values()].filter((u) => u.isAdmin);
+    },
+    async getInstructors() {
+      return [...world.users.values()].filter((u) => u.isInstructor);
+    },
+    async getStudents() {
+      return [...world.users.values()].filter((u) => u.isStudent);
+    },
+  },
+
+  paymentRepository: {
+    async createPayment(data) {
+      return world.addPayment({ ...data, status: 'pending' });
+    },
+    async findByPaymentId(paymentId) {
+      return world.payments.get(paymentId) || null;
+    },
+    async updatePayment(paymentId, updates) {
+      const raw = { ...world.payments.get(paymentId), ...updates };
+      world.payments.set(paymentId, raw);
+      return raw;
+    },
+    async findPaymentsByUser(userId) {
+      return [...world.payments.values()].filter((p) => p.userId === userId);
+    },
+    async findPaymentsByCourse(courseId) {
+      return [...world.payments.values()].filter((p) => p.courseId === courseId);
+    },
+    async findPaymentsByStatus(status) {
+      return [...world.payments.values()].filter((p) => p.status === status);
+    },
+    async findByStripeSessionId(sessionId) {
+      return [...world.payments.values()].find((p) => p.stripeSessionId === sessionId) || null;
+    },
+    async findByPaymeeToken(token) {
+      return [...world.payments.values()].find((p) => p.paymeeToken === token) || null;
+    },
+  },
+
+  courseRepository: {
+    async findByCourseId(courseId) {
+      return world.courses.get(courseId) || null;
+    },
+    async findAllCourses() {
+      return [...world.courses.values()];
+    },
+  },
+
+  enrollmentRepository: {
+    async createEnrollment(userId, data, paymentId, transactionId) {
+      const raw = {
+        enrollmentId: id('enr'),
+        userId,
+        courseId: data.courseId,
+        status: 'active',
+        enrollmentDate: new Date(),
+        paymentId: paymentId || null,
+        transactionId: transactionId || null,
+      };
+      world.enrollments.push(raw);
+      return raw;
+    },
+    async findByEnrollmentId(enrollmentId) {
+      return world.enrollments.find((e) => e.enrollmentId === enrollmentId) || null;
+    },
+    async findUserEnrollments(userId) {
+      return world.enrollments.filter((e) => e.userId === userId);
+    },
+    async getCourseEnrollments(courseId) {
+      return world.enrollments.filter((e) => e.courseId === courseId);
+    },
+    async checkUserEnrollment(userId, courseId) {
+      return world.enrollments.some((e) => e.userId === userId && e.courseId === courseId);
+    },
+  },
+
+  transactionRepository: {
+    async createTransaction(data) {
+      const raw = { transactionId: id('txn'), createdAt: new Date(), ...data };
+      world.transactions.set(raw.transactionId, raw);
+      return raw;
+    },
+    async findByTransactionId(transactionId) {
+      return world.transactions.get(transactionId) || null;
+    },
+    async updateTransaction(transactionId, data) {
+      const raw = { ...world.transactions.get(transactionId), ...data };
+      world.transactions.set(transactionId, raw);
+      return raw;
+    },
+    async findTransactionsByPayment(paymentId) {
+      return [...world.transactions.values()].filter((t) => t.paymentId === paymentId);
+    },
+  },
+
+  cartRepository: {
+    async findByUserId(userId) {
+      return world.carts.get(userId) || null;
+    },
+    async createCart(userId, data) {
+      const raw = { cartId: userId, userId, items: [], ...data };
+      world.carts.set(userId, raw);
+      return raw;
+    },
+    async addItem(userId, item) {
+      const cart = world.carts.get(userId) || { cartId: userId, userId, items: [] };
+      if (!cart.items.some((i) => i.courseId === item.courseId)) cart.items.push(item);
+      world.carts.set(userId, cart);
+      return cart;
+    },
+    async removeItemByCourseId(userId, courseId) {
+      const cart = world.carts.get(userId);
+      if (cart) cart.items = cart.items.filter((i) => i.courseId !== courseId);
+      return cart || null;
+    },
+    async clearCart(userId) {
+      const cart = world.carts.get(userId);
+      if (cart) cart.items = [];
+      return cart || null;
+    },
+    async isCourseInCart(userId, courseId) {
+      return !!world.carts.get(userId)?.items.some((i) => i.courseId === courseId);
+    },
+  },
+};
+
+const unavailable = new Proxy({}, {
+  get() {
+    throw new Error('Firestore is not available in tests: fake the repository instead');
+  },
+});
+
+/** Replacement for src/utils/EmailService.js (SMTP is an external boundary): records sends. */
+const recordEmail = (type) => async (data) => {
+  world.emails.push({ type, ...data });
+  return { success: true };
+};
+export const emailModule = {
+  default: {
+    sendEmail: recordEmail('raw'),
+    sendPaymentSuccessEmail: recordEmail('payment_success'),
+    sendPaymentFailedEmail: recordEmail('payment_failed'),
+    sendEnrollmentConfirmationEmail: recordEmail('enrollment_confirmation'),
+  },
+};
+
+/** Replacement for src/config/firebase.js: fake Auth, no database. */
+export const firebaseModule = {
+  initFirebase: () => {},
+  db: unavailable,
+  auth: {
+    async verifyIdToken(token) {
+      const claims = world.tokens.get(token);
+      if (!claims) throw new Error('invalid token');
+      return { ...claims, ...world.claims.get(claims.uid) };
+    },
+    async setCustomUserClaims(uid, claims) {
+      world.claims.set(uid, { ...claims });
+    },
+    async getUser(uid) {
+      return { uid, customClaims: world.claims.get(uid) || {} };
+    },
+    async updateUser(uid, props) {
+      return { uid, ...props };
+    },
+  },
+};
+
+/** Start createApp() on a random port. */
+export async function startApp() {
+  const { createApp } = await import('../../src/app.js');
+  const server = createApp().listen(0);
+  await new Promise((resolve) => server.once('listening', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const call = async (method, path, { token, body } = {}) => {
+    const res = await fetch(base + path, {
+      method,
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    return { status: res.status, body: await res.json().catch(() => null) };
+  };
+  return { server, call, close: () => new Promise((r) => server.close(r)) };
+}

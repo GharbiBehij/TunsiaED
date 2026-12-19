@@ -122,30 +122,6 @@ export class PaymentController {
     }
   }
 
-  async completePurchase(req, res) {
-    try {
-      const userId = req.user?.uid;
-      if (!userId) {
-        return res.status(401).json({ error: 'Authentication required' });
-      }
-
-      const user = await userService.getUserByUidInternal(userId);
-      const confirmationData = req.body; // { paymentId, gatewayTransactionId, paymentGateway }
-
-      const result = await coursePurchaseOrchestrator.completePurchase(user, confirmationData);
-
-      res.status(200).json(result);
-    } catch (error) {
-      if (error.message === 'Unauthorized' || error.message.includes('not found')) {
-        return res.status(403).json({ error: error.message });
-      }
-      if (error.message.includes('already completed')) {
-        return res.status(400).json({ error: error.message });
-      }
-      res.status(500).json({ error: error.message });
-    }
-  }
-
   async getPurchaseStatus(req, res) {
     try {
       const userId = req.user?.uid;
