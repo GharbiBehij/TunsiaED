@@ -21,8 +21,23 @@ import { registerPromoCodeRoutes } from './Modules/PromoCode/index.js';
 import CartRouter from './Modules/Cart/api/Cart.routes.js';
 import { createRateLimiters } from './middlewares/rateLimiter.js';
 
+/**
+ * Which proxies to trust for req.ip / X-Forwarded-For.
+ * TRUST_PROXY: 'false' | 'true' | a hop count ('1') | an Express list ('loopback, 10.0.0.0/8').
+ * Unset: one hop in production (Render, or nginx when self-hosted), none elsewhere.
+ * Trusting a proxy that isn't there lets clients spoof their IP and dodge rate limits.
+ */
+export function resolveTrustProxy(value = process.env.TRUST_PROXY, nodeEnv = process.env.NODE_ENV) {
+  if (value === undefined || value === '') return nodeEnv === 'production' ? 1 : false;
+  if (value === 'true') return true;
+  if (value === 'false') return false;
+  if (/^\d+$/.test(value)) return Number(value);
+  return value;
+}
+
 export function createApp() {
   const app = express();
+  app.set('trust proxy', resolveTrustProxy());
 
   // Security: Helmet
   app.use(helmet({

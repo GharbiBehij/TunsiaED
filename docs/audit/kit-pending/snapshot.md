@@ -22,7 +22,7 @@ Status: Draft (pending owner approval) · Version: 1 · Last ADR: none
 ## 2. Apps / containers
 | App | Tech | Responsibility | Owns data? |
 |---|---|---|---|
-| `bff/` | Node (ESM), Express 4, firebase-admin | All business logic and data access; REST API under `/api/v1` | Yes (Firestore) |
+| `bff/` | Node (ESM), Express 5 (ADR 001, Proposed), firebase-admin | All business logic and data access; REST API under `/api/v1` | Yes (Firestore) |
 | `web/e-platform-web/` | React 19 (CRA), React Query | Web UI; calls `bff` only (Firebase SDK used for auth) | No |
 | `mobile/e_platform_mobile/` | Flutter | Mobile UI | No |
 | Hosting | Render (`bff`), Firebase Hosting (web build) | `firebase.json` also declares `bff` as Functions, which is not used | — |
@@ -57,9 +57,9 @@ Modules: Admin, Cart, Certificate, Chapter, Course, Enrollement, Instructor, Les
 
 ## 6. Cross-cutting rules
 - Auth: `middlewares/auth.middleware.js` verifies the Firebase ID token and loads the profile (cached 10 min). `requireRole(...)` checks role flags.
-- Errors: each controller catches and maps to status codes by message text; global handler in `app.js`. See `docs/error-policy.md`.
+- Errors: each controller catches and maps to status codes by message text; rejected handlers reach the global handler in `src/app.js` (Express 5). See `docs/error-policy.md`.
 - Logging: `morgan` + `console.log`. Config and secrets: env vars via `dotenv`; `.env.example` in `bff/`.
-- Rate limiting: in-memory, per IP.
+- Rate limiting: in-memory sliding window per client IP, swept each window; `trust proxy` from `TRUST_PROXY` (default one hop in production). Single instance only.
 
 ## 7. Known, tolerated deviations
 Agents must not "fix" these unless a task says so. The production defects themselves are tracked in `docs/audit/production-failures.md`.

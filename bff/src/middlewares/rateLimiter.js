@@ -1,61 +1,72 @@
 // Rate Limiter Middleware
-// Protects against DOS attacks and brute force attempts
+// Per-client sliding window, in memory. The client is identified by req.ip, which is
+// only the real client address when the app's 'trust proxy' setting matches the
+// deployment (see resolveTrustProxy in src/app.js). Single instance only: with
+// several instances, move the store to Redis.
 
 /**
- * Create rate limiters for different endpoint types
- * Uses in-memory store for simplicity (can upgrade to Redis for distributed systems)
+ * @param {Object} options
+ * @param {number} options.windowMs - Window length in milliseconds
+ * @param {number} options.max - Requests allowed per client per window
+ * @param {string} options.message - Message returned with 429
+ * @param {() => number} [options.now] - Clock, injectable for tests
+ * @param {Map<string, number[]>} [options.store] - Request timestamps per client
  */
-export function createRateLimiters() {
-  // Simple in-memory rate limiter
-  const createLimiter = (windowMs, max, message) => {
-    const requests = new Map();
+export function createLimiter({ windowMs, max, message, now = Date.now, store = new Map() }) {
+  let lastSweep = now();
 
-    return (req, res, next) => {
-      const key = req.ip || req.connection.remoteAddress;
-      const now = Date.now();
-      
-      // Clean old entries
-      if (requests.has(key)) {
-        const userRequests = requests.get(key).filter(time => now - time < windowMs);
-        requests.set(key, userRequests);
-        
-        if (userRequests.length >= max) {
-          return res.status(429).json({
-            error: 'Too many requests',
-            message,
-            retryAfter: Math.ceil((userRequests[0] + windowMs - now) / 1000)
-          });
-        }
-        
-        userRequests.push(now);
-      } else {
-        requests.set(key, [now]);
-      }
-      
-      next();
-    };
+  // Drop clients with no request inside the window, at most once per window.
+  const sweep = (time) => {
+    if (time - lastSweep < windowMs) return;
+    lastSweep = time;
+    for (const [key, times] of store) {
+      if (time - times[times.length - 1] >= windowMs) store.delete(key);
+    }
   };
 
+  return (req, res, next) => {
+    const time = now();
+    sweep(time);
+
+    const key = req.ip || req.socket?.remoteAddress || 'unknown';
+    const recent = (store.get(key) || []).filter((t) => time - t < windowMs);
+
+    if (recent.length >= max) {
+      store.set(key, recent);
+      return res.status(429).json({
+        error: 'Too many requests',
+        message,
+        retryAfter: Math.ceil((recent[0] + windowMs - time) / 1000),
+      });
+    }
+
+    recent.push(time);
+    store.set(key, recent);
+    next();
+  };
+}
+
+export function createRateLimiters() {
   return {
     // Payment endpoints - strict limiting
-    payment: createLimiter(
-      15 * 60 * 1000, // 15 minutes
-      10, // 10 requests
-      'Too many payment requests. Please try again in 15 minutes.'
-    ),
-    
+    payment: createLimiter({
+      windowMs: 15 * 60 * 1000,
+      max: 10,
+      message: 'Too many payment requests. Please try again in 15 minutes.',
+    }),
+
     // Enrollment endpoints - moderate limiting
-    enrollment: createLimiter(
-      10 * 60 * 1000, // 10 minutes
-      20, // 20 requests
-      'Too many enrollment requests. Please try again in 10 minutes.'
-    ),
-    
+    enrollment: createLimiter({
+      windowMs: 10 * 60 * 1000,
+      max: 20,
+      message: 'Too many enrollment requests. Please try again in 10 minutes.',
+    }),
+
     // General API endpoints - relaxed limiting
-    general: createLimiter(
-      1 * 60 * 1000, // 1 minute
-      100, // 100 requests
-      'Too many requests. Please slow down.'
-    )
+    general: createLimiter({
+      windowMs: 60 * 1000,
+      max: 100,
+      message: 'Too many requests. Please slow down.',
+    }),
   };
 }
