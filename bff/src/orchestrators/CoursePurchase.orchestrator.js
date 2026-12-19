@@ -105,6 +105,54 @@ export class CoursePurchaseOrchestrator {
   }
 
   /**
+   * Check out the user's cart: one pending bundle payment, priced from the current
+   * course records (never from prices stored in the cart).
+   * @param {Object} user - Authenticated user ({ uid })
+   * @returns {Promise<{paymentId: string, amount: number}>}
+   */
+  async checkoutCart(user) {
+    const cart = await cartService.getCart(user.uid);
+    if (!cart.items.length) {
+      const error = new Error('Cart is empty');
+      error.status = 400;
+      throw error;
+    }
+
+    const owned = new Set((await enrollmentService.getUserEnrollments(user.uid)).map((e) => e.courseId));
+    const alreadyOwned = cart.items.filter((item) => owned.has(item.courseId));
+    if (alreadyOwned.length) {
+      const error = new Error(`Already enrolled in: ${alreadyOwned.map((i) => i.courseTitle).join(', ')}`);
+      error.status = 409;
+      throw error;
+    }
+
+    const cartItems = [];
+    for (const item of cart.items) {
+      const course = await courseService.getCourseByIdInternal(item.courseId);
+      if (!course) {
+        const error = new Error(`Course not found: ${item.courseId}`);
+        error.status = 400;
+        throw error;
+      }
+      cartItems.push({ courseId: item.courseId, courseTitle: course.title, price: course.price || 0 });
+    }
+
+    const payment = await paymentService.createPaymentInternal({
+      userId: user.uid,
+      cartItems,
+      courseId: null,
+      courseTitle: `${cartItems.length} courses bundle`,
+      amount: cartItems.reduce((sum, item) => sum + item.price, 0),
+      currency: 'TND',
+      paymentType: 'bundle_purchase',
+      paymentMethod: 'paymee',
+      status: 'pending',
+    });
+
+    return { paymentId: payment.paymentId, amount: payment.amount };
+  }
+
+  /**
    * Initiate Paymee Checkout for existing payment
    */
   async initiatePaymeeCheckout(user, paymentId, customerData) {

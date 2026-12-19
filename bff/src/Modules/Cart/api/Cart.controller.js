@@ -1,6 +1,7 @@
 // bff/src/Modules/Cart/api/Cart.controller.js
 import { cartService } from '../service/Cart.service.js';
 import { CartPermission } from '../service/Cart.permission.js';
+import { coursePurchaseOrchestrator } from '../../../orchestrators/CoursePurchase.orchestrator.js';
 
 export class CartController {
   /**
@@ -192,33 +193,22 @@ export class CartController {
       res.status(error.status || 500).json({ error: error.message });
     }
   }
-async checkout(req, res) {
-  const userId = req.user?.uid;
-  if (!userId) return res.status(401).json({ error: 'Authentication required' });
 
-  const cart = await cartService.getCart(userId);
-  if (!cart.items.length) {
-    return res.status(400).json({ error: 'Cart is empty' });
+  /**
+   * Checkout cart → one pending bundle payment.
+   * ORCHESTRATED: Cart + Course + Enrollment + Payment
+   */
+  async checkout(req, res) {
+    try {
+      const userId = req.user?.uid;
+      if (!userId) return res.status(401).json({ error: 'Authentication required' });
+
+      const result = await coursePurchaseOrchestrator.checkoutCart({ uid: userId });
+      res.status(201).json(result);
+    } catch (error) {
+      res.status(error.status || 500).json({ error: error.message });
+    }
   }
-
-  const payment = await paymentService.createPaymentInternal({
-    userId,
-    cartItems: cart.items.map(i => ({
-      courseId: i.courseId,
-      courseTitle: i.courseTitle,
-      price: i.price,
-    })),
-    courseId: null,
-    courseTitle: `${cart.items.length} courses bundle`,
-    amount: cart.subtotal,
-    currency: 'TND',
-    paymentType: 'bundle_purchase',
-    paymentMethod: 'paymee',
-    status: 'pending',
-  });
-
-  res.status(201).json({ paymentId: payment.paymentId, amount: payment.amount });
-}
 }
 
 export const cartController = new CartController();
