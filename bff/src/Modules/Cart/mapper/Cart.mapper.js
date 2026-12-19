@@ -127,20 +127,14 @@ export const CartMapper = {
    * @throws {Error} If validation fails
    */
   validateAddToCart(data) {
-    const requiredFields = ['userId', 'courseId', 'courseTitle', 'instructorName', 'price'];
-    
-    for (const field of requiredFields) {
-      if (!data[field] && data[field] !== 0) {
+    // Only identity and course are taken from the request; everything else is read
+    // from the course record by the service.
+    for (const field of ['userId', 'courseId']) {
+      if (!data[field]) {
         const error = new Error(`${field} is required`);
         error.status = 400;
         throw error;
       }
-    }
-
-    if (typeof data.price !== 'number' || data.price < 0) {
-      const error = new Error('Price must be a non-negative number');
-      error.status = 400;
-      throw error;
     }
   },
 

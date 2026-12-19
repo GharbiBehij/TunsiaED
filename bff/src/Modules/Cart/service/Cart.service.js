@@ -68,13 +68,14 @@ export class CartService {
     //   throw error;
     // }
 
-    // Create cart item entity
+    // Price, title and instructor always come from the course record: a client
+    // can send any value it likes (audit #3).
     const item = CartMapper.itemToEntity({
       courseId: data.courseId,
-      courseTitle: data.courseTitle,
-      instructorName: data.instructorName,
-      price: data.price,
-      thumbnailUrl: data.thumbnailUrl,
+      courseTitle: course.title,
+      instructorName: course.instructorName || null,
+      price: course.price || 0,
+      thumbnailUrl: course.thumbnail || course.thumbnailUrl || null,
     });
 
     // Add to cart (DAO handles duplicate check)
