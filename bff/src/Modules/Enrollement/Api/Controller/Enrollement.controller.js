@@ -30,7 +30,7 @@ export class EnrollmentController {
       console.log(`✅ [${requestId}] Enrollment created:`, result.enrollmentId);
       res.status(201).json(result);
     } catch (error) {
-      res.status(400).json({ error: error.message || 'Failed to enroll' });
+      res.status(error.status || 400).json({ error: error.message || 'Failed to enroll' });
     }
   }
 

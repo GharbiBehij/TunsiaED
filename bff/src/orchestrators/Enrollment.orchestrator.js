@@ -57,8 +57,12 @@ export class EnrollmentOrchestrator {
       throw new Error('This course is not available yet');
     }
     console.log('✅ [EnrollmentOrch] Course validated:', course.title);
-    if (course.price > 0 && !data.paymentId) {
-      throw new Error('Payment required for this course');
+    // Paid courses are enrolled only by purchase fulfillment, after the gateway
+    // confirms payment. A client-supplied paymentId proves nothing (audit #2).
+    if (course.price > 0) {
+      const error = new Error('Payment required: buy this course through checkout');
+      error.status = 402;
+      throw error;
     }
 
     // 3. Create enrollment (Enrollment service - returns mapped model)
