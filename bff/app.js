@@ -1,147 +1,21 @@
-import express from 'express';
-import cors from 'cors';
-import morgan from 'morgan';
-import helmet from 'helmet';
-import { userRoutes } from './src/Modules/User/api/Routes/User.routes.js';
-import { router as courseRouter } from './src/Modules/Course/api/Course.route.js';
-import { router as paymentRouter } from './src/Modules/payment/Api/Payment.routes.js';
-import { router as enrollmentRouter } from './src/Modules/Enrollement/Api/Routes/Enrollement.routes.js';
-import { router as transactionRouter } from './src/Modules/Transaction/Api/routes/Transaction.routes.js';
-import { router as chapterRouter } from './src/Modules/Chapter/Api/Chapter.routes.js';
-import { router as lessonRouter } from './src/Modules/Lesson/Api/Lesson.routes.js';
-import { router as quizRouter } from './src/Modules/Quiz/Api/Quiz.routes.js';
-import { router as certificateRouter } from './src/Modules/Certificate/Api/Certificate.routes.js';
-import { router as adminRouter } from './src/Modules/Admin/api/Admin.routes.js';
-import { router as instructorRouter } from './src/Modules/Instructor/api/Instructor.routes.js';
-import { router as studentRouter } from './src/Modules/Student/api/Student.routes.js';
-import { router as progressRouter } from './src/Modules/Progress/api/Progress.routes.js';
-import { registerPromoCodeRoutes } from './src/Modules/PromoCode/index.js';
-import CartRouter from './src/Modules/Cart/api/Cart.routes.js';
+// bff/app.js — server entrypoint (Render runs `node app.js`).
+import { initFirebase } from './src/config/firebase.js';
+import { createApp } from './src/app.js';
 import { seedSystemData } from './src/systemCourses/seedSystemCourses.js';
-import { createRateLimiters } from './src/middlewares/rateLimiter.js';
 
-const app = express();
-
-// Seed system courses
-seedSystemData().catch(err =>
-  console.warn('⚠️  System data seeding failed:', err.message)
-);
-
-// Security: Helmet
-app.use(helmet({
-  contentSecurityPolicy: false,
-  crossOriginEmbedderPolicy: false
-}));
-
-// HTTPS redirect in production
-if (process.env.NODE_ENV === 'production') {
-  app.use((req, res, next) => {
-    if (req.header('x-forwarded-proto') !== 'https') {
-      return res.redirect(`https://${req.header('host')}${req.url}`);
-    }
-    next();
-  });
+// Fail fast: refuse to start with missing or invalid Firebase credentials.
+try {
+  initFirebase();
+} catch (error) {
+  console.error('Firebase initialization failed:', error.message);
+  process.exit(1);
 }
 
-// Allowed origins
-const allowedOrigins = [
-  'https://tunsiaed.web.app',
-  'https://tunisiaed-811f6.web.app',
-  'https://tunsiaed.firebaseapp.com',
-  'http://localhost:3000',
-  'http://localhost:3001'
-];
+const app = createApp();
 
-// CORS
-app.use(cors({
-  origin(origin, callback) {
-    if (!origin) return callback(null, true);
-    if (allowedOrigins.indexOf(origin) === -1) {
-      return callback(new Error('CORS not allowed'), false);
-    }
-    return callback(null, true);
-  },
-  credentials: true,
-  methods: ['GET','POST','PUT','PATCH','DELETE','OPTIONS'],
-  allowedHeaders: ['Content-Type','Authorization']
-}));
-
-app.use((req, res, next) => {
-  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
-  res.setHeader('Cross-Origin-Embedder-Policy', 'unsafe-none');
-  next();
-});
-
-// Preflight
-app.options('*', cors({
-  origin: allowedOrigins,
-  credentials: true,
-  methods: ['GET','POST','PUT','PATCH','DELETE','OPTIONS'],
-  allowedHeaders: ['Content-Type','Authorization']
-}));
-
-// Body parsing
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
-
-// Logging
-app.use(morgan('combined'));
-
-// Rate limiting
-const rateLimiters = createRateLimiters();
-app.use('/api/v1/payment', rateLimiters.payment);
-app.use('/api/v1/enrollment', rateLimiters.enrollment);
-app.use('/api/v1', rateLimiters.general);
-
-// Health check
-app.get('/', (req, res) => {
-  res.json({
-    status: 'alive',
-    message: 'TunisiaED BFF is running',
-    timestamp: new Date().toISOString()
-  });
-});
-
-// Routes
-app.use('/api/v1/user', userRoutes);
-app.use('/api/v1/course', courseRouter);
-app.use('/api/v1/payment', paymentRouter);
-app.use('/api/v1/enrollment', enrollmentRouter);
-app.use('/api/v1/transaction', transactionRouter);
-app.use('/api/v1/chapter', chapterRouter);
-app.use('/api/v1/lesson', lessonRouter);
-app.use('/api/v1/quiz', quizRouter);
-app.use('/api/v1/certificate', certificateRouter);
-app.use('/api/v1/admin', adminRouter);
-app.use('/api/v1/instructor', instructorRouter);
-app.use('/api/v1/student', studentRouter);
-app.use('/api/v1/progress', progressRouter);
-app.use('/api/v1/promocode', registerPromoCodeRoutes);
-app.use('/api/v1/cart', CartRouter);
-
-// Global error handler
-app.use((err, req, res, next) => {
-  console.error('Unhandled error:', err);
-  res.status(err.status || 500).json({
-    error: err.message || 'Internal server error',
-    status: err.status || 500
-  });
-});
-
-// 404 handler
-app.use('*', (req, res) => {
-  res.status(404).json({
-    error: 'Route not found',
-    path: req.originalUrl
-  });
-});
+seedSystemData().catch((err) => console.warn('⚠️  System data seeding failed:', err.message));
 
 const PORT = process.env.PORT || 3001;
 app.listen(PORT, () => console.log(`🚀 Server running on port ${PORT}`));
-
-// TEMP test route (optional, can remove later)
-app.get('/test', (req, res) => {
-  res.json({ message: 'Server is running!', timestamp: new Date().toISOString() });
-});
 
 export default app;
