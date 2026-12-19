@@ -7,7 +7,9 @@
     "start": "node app.js",
     "build": "echo 'No build needed for JS'",
     "postinstall": "echo 'Deploy ready'",
-    "seed:system": "node src/systemCourses/seedSystemCourses.js"
+    "seed:system": "node src/systemCourses/seedSystemCourses.js",
+    "test": "vitest run",
+    "depcruise": "depcruise --config ../.dependency-cruiser.cjs src"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",
@@ -24,6 +26,8 @@
     "zod": "^3.22.4"
   },
   "devDependencies": {
-    "nodemon": "^3.1.11"
+    "dependency-cruiser": "^18.9.1",
+    "nodemon": "^3.1.11",
+    "vitest": "^5.1.2"
   }
 }
