@@ -8,7 +8,8 @@ import { subscriptionController } from './Subscription.controller.js';
 const router = Router();
 
 // DIRECT SERVICE ROUTES - Single module operations
-router.post('/', authenticate, paymentController.createPayment);
+// Payments are created by checkout flows with server-computed amounts; direct creation is admin-only.
+router.post('/', authenticate, requireRole('admin'), paymentController.createPayment);
 router.get('/my-payments', authenticate, paymentController.getUserPayments);
 router.get('/course/:courseId', authenticate, requireRole('admin', 'instructor'), paymentController.getCoursePayments);
 router.get('/status/:status', authenticate, requireRole('admin'), paymentController.getPaymentsByStatus);

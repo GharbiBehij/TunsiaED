@@ -29,8 +29,9 @@ export class PaymentController {
     try {
       const { paymentId } = req.params;
       const payment = await paymentService.getPaymentById(paymentId);
-      
-      if (!payment) {
+
+      // Owner or admin only; others get the same 404 as a missing payment (audit #6).
+      if (!payment || (payment.userId !== req.user.uid && !req.user.isAdmin)) {
         return res.status(404).json({ error: 'Payment not found' });
       }
 
@@ -74,6 +75,12 @@ export class PaymentController {
   async getCoursePayments(req, res) {
     try {
       const { courseId } = req.params;
+      if (!req.user.isAdmin) {
+        const course = await courseService.getCourseByIdInternal(courseId);
+        if (!course || course.instructorId !== req.user.uid) {
+          return res.status(403).json({ error: 'Forbidden - not your course' });
+        }
+      }
       const payments = await paymentService.getCoursePayments(courseId);
       res.status(200).json({ payments });
     } catch (error) {
