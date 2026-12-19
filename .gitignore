@@ -36,6 +36,9 @@ firebase-credentials.json
 # Documentation
 # ============================================
 *.md
+# Exceptions: agentic kit source of truth, decisions and audits must be versioned
+!CLAUDE.md
+!docs/**/*.md
 
 # ============================================
 # Dependencies
@@ -145,3 +148,6 @@ mobile/e_platform_mobile/pubspec.lock
 dump.rdb
 appendonly.aof
 
+
+# agentic kit runtime state
+.claude/tdd/state/
