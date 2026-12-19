@@ -1,4 +1,7 @@
 // src/config/firebase.js
+// Firebase Admin is initialised lazily, on first use of `db` or `auth`.
+// Importing this module never terminates the process: the server entrypoint
+// calls initFirebase() at startup to fail fast, and tests can import services freely.
 import admin from 'firebase-admin';
 import dotenv from 'dotenv';
 import { readFileSync } from 'fs';
@@ -7,44 +10,52 @@ import { dirname, join } from 'path';
 
 dotenv.config();
 
-// Get current directory for ES modules
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const SERVICE_ACCOUNT_PATH = join(__dirname, '../../../firebase-credentials.json');
 
-// Initialize only once
-if (!admin.apps.length) {
-  try {
-    // Try environment variables first (for Render/production)
-    if (
-      process.env.FIREBASE_PROJECT_ID &&
-      process.env.FIREBASE_CLIENT_EMAIL &&
-      process.env.FIREBASE_PRIVATE_KEY
-    ) {
-      const privateKey = process.env.FIREBASE_PRIVATE_KEY.replace(/\\n/g, '\n');
-      admin.initializeApp({
-        credential: admin.credential.cert({
-          projectId: process.env.FIREBASE_PROJECT_ID,
-          clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
-          privateKey,
-        }),
-      });
-      console.log('Firebase Admin initialized from environment variables');
-    } else {
-      // Fallback to serviceAccountKey.json (for local development)
-      const serviceAccountPath = join(__dirname, '../../../firebase-credentials.json');
-      const serviceAccount = JSON.parse(readFileSync(serviceAccountPath, 'utf-8'));
-      admin.initializeApp({
-        credential: admin.credential.cert(serviceAccount),
-      });
-      console.log('Firebase Admin initialized from serviceAccountKey.json');
-    }
-  } catch (error) {
-    console.error('Firebase initialization failed:', error);
-    console.error('Make sure to set FIREBASE_* environment variables or add firebase-credentials.json');
-    process.exit(1);
+function loadCredential() {
+  const { FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, FIREBASE_PRIVATE_KEY } = process.env;
+  if (FIREBASE_PROJECT_ID && FIREBASE_CLIENT_EMAIL && FIREBASE_PRIVATE_KEY) {
+    return admin.credential.cert({
+      projectId: FIREBASE_PROJECT_ID,
+      clientEmail: FIREBASE_CLIENT_EMAIL,
+      privateKey: FIREBASE_PRIVATE_KEY.replace(/\\n/g, '\n'),
+    });
   }
+  let serviceAccount;
+  try {
+    serviceAccount = JSON.parse(readFileSync(SERVICE_ACCOUNT_PATH, 'utf-8'));
+  } catch (cause) {
+    throw new Error(
+      'Firebase is not configured: set FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL and FIREBASE_PRIVATE_KEY, ' +
+        'or add firebase-credentials.json at the repo root.',
+      { cause }
+    );
+  }
+  return admin.credential.cert(serviceAccount);
 }
 
-// Export services
-export const auth = admin.auth();
-export const db = admin.firestore();  
+/** Initialise Firebase Admin once. Throws if credentials are missing or invalid. */
+export function initFirebase() {
+  if (!admin.apps.length) {
+    admin.initializeApp({ credential: loadCredential() });
+  }
+  return admin.app();
+}
+
+// Forward every property access to the real service, initialising on first use.
+function lazyService(getService) {
+  return new Proxy(
+    {},
+    {
+      get(_target, prop) {
+        const service = getService();
+        const value = service[prop];
+        return typeof value === 'function' ? value.bind(service) : value;
+      },
+    }
+  );
+}
+
+export const db = lazyService(() => initFirebase().firestore());
+export const auth = lazyService(() => initFirebase().auth());
