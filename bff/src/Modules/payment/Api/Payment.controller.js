@@ -314,8 +314,9 @@ export class PaymentController {
   // ===== SIMULATION (unchanged) =====
 
   async simulatePayment(req, res) {
-    if (process.env.NODE_ENV === 'production') {
-      return res.status(403).json({ error: 'Simulation not available in production' });
+    // Explicit opt-in: never rely on NODE_ENV being set in production.
+    if (process.env.ENABLE_PAYMENT_SIMULATION !== 'true') {
+      return res.status(403).json({ error: 'Payment simulation is disabled' });
     }
     console.log('🚀 [PaymentSim] Simulating payment with data:', req.body);
     try {
