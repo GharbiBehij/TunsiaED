@@ -49,6 +49,9 @@ Severity: **S1** = paid content obtainable for free / data exposure, **S2** = wr
 | 23 | `Modules/Admin/model/dao/Admin.dao.js:43,269` vs `Payment.dao.js:5` | Admin reads collection `Payments`; payments are written to `payments`. Firestore names are case-sensitive → **admin revenue and subscription stats are always 0**. |
 | 24 | `firestore.indexes.json` | Composite indexes are declared on `courses` / `enrollments`; the real collections are `Courses` / `Enrollments`. Any query needing those indexes fails in production with `FAILED_PRECONDITION: requires an index`. |
 | 25 | `.gitignore:38` | `*.md` is ignored repo-wide, so docs, ADRs and CLAUDE.md were silently untracked. This PR adds exceptions for `CLAUDE.md` and `docs/**`. |
+| 26 | `Transaction.controller.js#createTransaction` | Calls `transactionService.createTransaction`, which doesn't exist → `POST /transaction` always fails (400). Phase 4. |
+| 27 | `Payment.dao.js#createPayment` | Drops `cartItems`, `promoCode`, `originalAmount` → a paid bundle creates no enrollments: the customer pays and gets nothing. Phase 3 (fulfillment). |
+| 28 | `Cart.controller.js#checkout` | `paymentService` never imported → `POST /cart/checkout` always crashed. **Fixed in Phase 2.** |
 
 ---
 
