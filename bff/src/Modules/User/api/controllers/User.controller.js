@@ -17,7 +17,7 @@ export const onboardUser = async (req, res) => {
 
     return res.json({ message: "Welcome!", profile });
   } catch (err) {
-    return res.status(500).json({ error: err.message });
+    return res.status(err.status || 500).json({ error: err.message });
   }
 };
 

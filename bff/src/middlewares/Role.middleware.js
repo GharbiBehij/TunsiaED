@@ -4,22 +4,16 @@ export const requireRole = (...allowedRoles) => {
       return res.status(401).json({ error: 'Unauthorized' });
     }
 
-    const { isAdmin, isInstructor, isStudent, role, status } = req.user;
+    const { isAdmin, isInstructor, isStudent, instructorStatus } = req.user;
+    const viaAdmin = allowedRoles.includes('admin') && isAdmin === true;
+    const viaStudent = allowedRoles.includes('student') && isStudent === true;
+    const viaInstructor = allowedRoles.includes('instructor') && isInstructor === true;
 
-    const roleMap = {
-      admin: isAdmin,
-      instructor: isInstructor,
-      student: isStudent,
-    };
-
-    const isAllowed = allowedRoles.some(r => roleMap[r] === true);
-
-    if (!isAllowed) {
+    if (!viaAdmin && !viaStudent && !viaInstructor) {
       return res.status(403).json({ error: 'Forbidden - Insufficient permissions' });
     }
-
-    // Extra check: only active instructors can access instructor routes
-    if (role === 'instructor' && status !== 'active') {
+    // Instructor access requires admin approval (audit #5).
+    if (!viaAdmin && !viaStudent && instructorStatus !== 'approved') {
       return res.status(403).json({ error: 'Instructor account not approved' });
     }
     next();

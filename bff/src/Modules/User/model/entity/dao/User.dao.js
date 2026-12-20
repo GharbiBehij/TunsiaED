@@ -37,6 +37,7 @@ export class UserDao {
       name: data.name || null,
       phone: data.phone || null,
       ...roleFlags,
+      instructorStatus: data.instructorStatus || null,
       birthDate: data.birthDate || null,
       birthPlace: data.birthPlace || null,
       level: data.level || null,

@@ -29,6 +29,13 @@ export class UserService {
 
     UserMapper.validateCreate({ email, ...parsedData });
 
+    // Onboarding happens once; it can't be replayed to switch role (audit #5).
+    if (await userRepository.findByUid(uid)) {
+      const error = new Error('Profile already exists');
+      error.status = 409;
+      throw error;
+    }
+
     // Set Firebase Custom Claims (this makes roles appear in the JWT token)
     const roleFlags = await UserRoleService.setRolesOnOnboard(
       uid,
@@ -41,6 +48,7 @@ export class UserService {
       email,
       ...roleFlags,
       ...parsedData,
+      instructorStatus: roleFlags.isInstructor ? 'pending' : null,
     });
     return this._toModel(raw);
   }

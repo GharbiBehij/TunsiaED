@@ -42,6 +42,7 @@ export const authenticate = async (req, res, next) => {
       isStudent: decodedToken.isStudent === true || userProfile?.isStudent === true,
       role: userProfile?.role || (decodedToken.isAdmin ? 'admin' : decodedToken.isInstructor ? 'instructor' : 'student'),
       status: userProfile?.status || 'active',
+      instructorStatus: userProfile?.instructorStatus || null,
       profile: userProfile,
     };
 
