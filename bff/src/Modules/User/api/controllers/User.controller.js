@@ -60,7 +60,7 @@ export const updateProfile = async (req, res) => {
 export const deleteProfile = async (req, res) => {
   try {
     const userId = req.user.uid;
-    await userService.deleteProfile(userId);
+    await userService.deleteProfile(userId, req.user);
     res.json({ message: "Profile deleted successfully" });
   } catch (err) {
     if (err.message === 'Unauthorized') {
