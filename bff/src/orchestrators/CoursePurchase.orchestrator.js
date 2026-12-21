@@ -282,6 +282,7 @@ export class CoursePurchaseOrchestrator {
           courseId: item.courseId,
           courseTitle: item.courseTitle,
           paymentId: payment.paymentId,
+          transactionId: transaction.transactionId,
         });
         enrollments.push(enrollment);
 
@@ -293,6 +294,7 @@ export class CoursePurchaseOrchestrator {
         courseId: payment.courseId,
         courseTitle: payment.courseTitle,
         paymentId: payment.paymentId,
+        transactionId: transaction.transactionId,
       });
       enrollments.push(enrollment);
     } else {

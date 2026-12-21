@@ -111,7 +111,12 @@ export class EnrollmentService {
    * @param {Object} enrollmentData
    */
   async createEnrollmentInternal(userId, enrollmentData) {
-    const raw = await enrollmentRepository.createEnrollment(userId, enrollmentData);
+    const raw = await enrollmentRepository.createEnrollment(
+      userId,
+      enrollmentData,
+      enrollmentData.paymentId,
+      enrollmentData.transactionId
+    );
     return this._toModel(raw);
   }
 
