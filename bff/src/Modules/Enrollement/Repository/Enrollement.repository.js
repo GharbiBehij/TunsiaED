@@ -21,32 +21,19 @@ export class EnrollmentRepository {
   }
 
   async findUserEnrollments(userId) {
-    try {
-      const docs = await enrollmentDao.getUserEnrollments(userId);
-      return docs;
-    } catch {
-      return [];
-    }
+    return enrollmentDao.getUserEnrollments(userId);
   }
   async getCourseEnrollments(courseId) {
-    try {
-      const docs = await enrollmentDao.getCourseEnrollments(courseId);
-      return docs.map(doc => ({
-        enrollmentId: doc.enrollmentId,
-        userId: doc.userId,
-        enrolledAt: doc.enrolledAt,
-        progress: doc.progress
-      }));
-    } catch {
-      return [];
-    }
+    const docs = await enrollmentDao.getCourseEnrollments(courseId);
+    return docs.map(doc => ({
+      enrollmentId: doc.enrollmentId,
+      userId: doc.userId,
+      enrolledAt: doc.enrolledAt,
+      progress: doc.progress
+    }));
   }
   async checkUserEnrollment(userId, courseId) {
-    try {
-      return await enrollmentDao.checkUserEnrollment(userId, courseId);
-    } catch {
-      return false;
-    }
+    return enrollmentDao.checkUserEnrollment(userId, courseId);
   }
 
   /**
