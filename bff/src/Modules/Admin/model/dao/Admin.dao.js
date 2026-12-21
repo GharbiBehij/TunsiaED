@@ -40,7 +40,7 @@ export class AdminDao {
 
   // Get count of active subscriptions from Firestore
   async getActiveSubscriptionsCount() {
-    const snapshot = await db.collection('Payments')
+    const snapshot = await db.collection('payments')
       .where('paymentType', '==', 'subscription')
       .where('status', '==', 'completed')
       .get();
@@ -266,7 +266,7 @@ export class AdminDao {
 
   // Get subscription statistics from Firestore
   async getSubscriptionStats() {
-    const paymentsSnapshot = await db.collection('Payments')
+    const paymentsSnapshot = await db.collection('payments')
       .where('paymentType', '==', 'subscription')
       .get();
     
