@@ -27,7 +27,7 @@ Severity: **S1** = paid content obtainable for free / data exposure, **S2** = wr
 | # | Location | Failure |
 |---|---|---|
 | 8 | Subscriptions (whole flow) | No code path ever sets `hasActiveSubscription` / `subscriptionExpiresAt`. A paid subscription never activates. Access is also only checked in the React routes, not on the server. |
-| 9 | `Payment.controller.js#processWebhook` | Returns 200, then processes fire-and-forget. A crash, restart or thrown error leaves the payment `pending` forever: the gateway won't retry and nothing reconciles. |
+| 9 | `Payment.controller.js#processWebhook` (fixed in Phase 3) | Returns 200, then processes fire-and-forget. A crash, restart or thrown error leaves the payment `pending` forever: the gateway won't retry and nothing reconciles. |
 | 10 | `PaymeeService.js` | Checksum accepts `payment_status` `1`/`'1'`; success check only accepts `true`/`'True'` → verified payment marked **failed**. |
 | 11 | `CoursePurchase.orchestrator.js#completePurchase` | Transaction → payment update → enrollments are separate writes with no Firestore transaction. Partial failure leaves `completed` with no enrollment, and the idempotency branch then reports success without repairing. Concurrent completions create duplicate enrollments (`collection.add()`, no natural key). |
 | 12 | `Modules/Enrollement/Repository/Enrollement.repository.js` | Read errors are swallowed into `[]` / `false`: "already enrolled" passes and "has access" fails during a Firestore outage. |
@@ -53,6 +53,12 @@ Severity: **S1** = paid content obtainable for free / data exposure, **S2** = wr
 | 27 | `Payment.dao.js#createPayment` | Drops `cartItems`, `promoCode`, `originalAmount` → a paid bundle creates no enrollments: the customer pays and gets nothing. Phase 3 (fulfillment). |
 | 28 | `Cart.controller.js#checkout` | `paymentService` never imported → `POST /cart/checkout` always crashed. **Fixed in Phase 2.** |
 | 29 | `Enrollement.dao.js`, `Admin.dao.js:86`, `Instructor.dao.js:264` | Dashboards sort enrollments by `enrolledAt`; the DAO wrote only `enrollmentDate`. Firestore leaves out documents missing the sort field, so recent-enrollment lists were empty. **Fixed in Phase 4.** |
+| 30 | `PromoCode.dao.js` | `admin` used without import → every promo write crashes. Open. |
+| 31 | `Lesson.mapper.js` | Lessons have no content fields → no course content can exist. Open. |
+| 32 | `Progress.service#updateProgress` | Students can set their own progress `completed: true` → self-awarded certificates. Open. |
+| 33 | Purchase flows | Promo codes are never applied to a price. Open. |
+| 34 | `auth.middleware.js` | Bans not enforced; tokens valid up to 1 h after a ban. Open. |
+| 35 | Content access | Subscriptions never checked by the API and never expire. Open. |
 
 ---
 
