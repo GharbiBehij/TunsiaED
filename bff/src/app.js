@@ -142,9 +142,12 @@ export function createApp() {
   // Global error handler
   app.use((err, req, res, next) => {
     console.error('Unhandled error:', err);
-    res.status(err.status || 500).json({
-      error: err.message || 'Internal server error',
-      status: err.status || 500
+    // 4xx errors are deliberate and safe to show; 5xx messages may expose internals.
+    const status = Number(err.status || err.statusCode) || 500;
+    const safe = status >= 400 && status < 500;
+    res.status(status).json({
+      error: safe ? err.message : 'Internal server error',
+      status,
     });
   });
 
