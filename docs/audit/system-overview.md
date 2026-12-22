@@ -23,19 +23,24 @@ Date: 2026-12-22 · Branch `claude/nice-euler-vwm9tz` · Backend tests: 55 passi
 
 **Access model:** roles come from Firebase custom claims mirrored in `User` docs. Instructors need `instructorStatus: 'approved'`. Paid enrollment only happens through fulfillment; free courses through `POST /enrollment/enroll`.
 
-## 2. Bugs still open in the backend
+## 2. Backend bugs: status
 
-| # | Where | Bug | Effect | Fix |
-|---|---|---|---|---|
-| 30 | `Modules/PromoCode/model/dao/PromoCode.dao.js` | Uses `admin.firestore.FieldValue` without importing `admin` | Creating, updating or redeeming a promo code always crashes | `import admin from 'firebase-admin'` (the TDD gate blocks fixing it without an assertion-level test; needs a test cycle like the cart checkout one) |
-| 31 | `Modules/Lesson/mapper/Lesson.mapper.js` | Lessons store and return only title, order and duration | **No course content exists**: instructors can't add video or text, and the player shows `lesson.content` as empty | Add `content`, `videoUrl`, `resources` to the lesson model, and serve them only to enrolled users, subscribers, the owner or admins |
-| 32 | `Progress.service#updateProgress`, `CertificateGranting.orchestrator` | A student can PATCH their own progress with any data (`completed: true`); certificates trust that flag | Self-awarded certificates | Derive completion on the server from completed items vs. total lessons/quizzes; accept only `markItemCompleted` from clients |
-| 33 | Purchase flows | Promo codes validate but are never applied to a price (`/cart/promo`, called by the web app, doesn't exist) | Discounts shown in the UI never reach the charge | Apply the code on the server in `initiatePurchase`/`checkoutCart`, store `promoCode`/`originalAmount`, count usage on fulfillment |
-| 34 | `middlewares/auth.middleware.js` | Bans aren't checked; `verifyIdToken` without `checkRevoked` | A banned user's existing token works for up to 1 hour | Reject `profile.banned`, and revoke refresh tokens on ban |
-| 35 | Server-side content access | `hasActiveSubscription` is only checked in React routes, and nothing ever expires it | Subscription content isn't protected by the API, and subscriptions never end | Check access on content routes; treat `subscriptionExpiresAt < now` as inactive (no cron needed) |
-| — | `app.js` error handler | Returns `err.message` to clients | Leaks internal details (Firestore paths, stack hints) | Generic message for 5xx; keep details in logs |
-| — | Logging | `console.log` of emails, payment data and request bodies throughout | Personal data in Render logs | Structured logger, redact PII |
-| — | Quizzes | No questions, attempts or grading endpoints; the mapper exposes only `totalQuestions` | Quizzes can't be taken | Questions in the model (answers server-only), `POST /quiz/:id/attempt` grading on the server |
+Fixed in this PR (each with a failing test first):
+- #30 promo DAO imports `firebase-admin`: codes can be created and redeemed.
+- #31 lessons store `content`, `videoUrl`, `resources`; `GET /api/v1/lesson/:id/content` serves them only to admins, the course instructor, enrolled students, and active subscribers (system courses). Public lesson routes return metadata only. The web player loads content from the new route.
+- #32 course completion is derived on the server from the course's published lessons; clients can't PATCH completion fields, and made-up item ids are refused.
+- #33 promo codes are priced on the server (`promoCode` on `/payment/checkout` and `/cart/checkout`), stored on the payment, and counted once on fulfillment. Also fixed: new payments dropped `planId`, so subscriptions could never activate.
+- #34 banned profiles get 403 on every request (bans already clear the cached profile, #14).
+- #35 a subscription past `subscriptionExpiresAt` reads as inactive everywhere; content access is checked by the API.
+- Error handler: 5xx responses no longer include internal messages; 4xx keep theirs.
+
+Still open:
+| Where | Issue | Priority |
+|---|---|---|
+| `auth.middleware.js` | `verifyIdToken` without `checkRevoked`: with #34 a banned user is refused anyway, so this only matters for deleted accounts | Low |
+| Payment simulator | Logs request body and email (only runs with `ENABLE_PAYMENT_SIMULATION=true`) | Low: remove with the simulator before go-live |
+| Quizzes | No quiz engine: completion counts lessons only | Feature, see §3 |
+| Web app | Promo field not yet sent to `/cart/checkout`; course editor has no content/video fields | Frontend work |
 
 ## 3. What the system is missing (beyond bugs)
 
@@ -72,8 +77,7 @@ Date: 2026-12-22 · Branch `claude/nice-euler-vwm9tz` · Backend tests: 55 passi
 - Run `firebase deploy --only firestore:indexes`.
 
 ## 4. Suggested order
-1. #31 + #35: content model and server-side access. Without them there is nothing to sell, and nothing to protect.
-2. #32 and the quiz engine: certificates mean something.
-3. #30 + #33: promo codes that work.
-4. #34, the error handler, PII logging.
+1. Web: content/video fields in the course editor, promo field at checkout.
+2. Quiz engine, then include quizzes in completion.
+3. Emulator integration tests and CI (on hold).
 5. Refunds, reconciliation, emulator tests, CI.

@@ -53,7 +53,7 @@ Severity: **S1** = paid content obtainable for free / data exposure, **S2** = wr
 | 27 | `Payment.dao.js#createPayment` | Drops `cartItems`, `promoCode`, `originalAmount` → a paid bundle creates no enrollments: the customer pays and gets nothing. Phase 3 (fulfillment). |
 | 28 | `Cart.controller.js#checkout` | `paymentService` never imported → `POST /cart/checkout` always crashed. **Fixed in Phase 2.** |
 | 29 | `Enrollement.dao.js`, `Admin.dao.js:86`, `Instructor.dao.js:264` | Dashboards sort enrollments by `enrolledAt`; the DAO wrote only `enrollmentDate`. Firestore leaves out documents missing the sort field, so recent-enrollment lists were empty. **Fixed in Phase 4.** |
-| 30 | `PromoCode.dao.js` | `admin` used without import → every promo write crashes. Open. |
+| 30 | `PromoCode.dao.js` | `admin` used without import → every promo write crashes. **Fixed: `firebase-admin` imported.** |
 | 31 | `Lesson.mapper.js` | Lessons have no content fields → no course content can exist. **Fixed: lessons store content/video/resources; `GET /lesson/:id/content` serves them after an access check; player wired.** |
 | 32 | `Progress.service#updateProgress` | Students can set their own progress `completed: true` → self-awarded certificates. **Fixed: completion derived on the server from published lessons.** |
 | 33 | Purchase flows | Promo codes are never applied to a price. **Fixed: promo codes priced on the server; usage counted on fulfillment.** |
