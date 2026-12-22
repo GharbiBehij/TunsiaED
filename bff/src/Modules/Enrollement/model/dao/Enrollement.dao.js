@@ -22,6 +22,7 @@ export class EnrollmentDao {
       userId,
       courseId: data.courseId,
       enrollmentDate: new Date(),
+      enrolledAt: new Date(), // dashboards sort on this field
       status: 'active',
       paymentId: paymentId || null,
       transactionId: transactionId || null,
