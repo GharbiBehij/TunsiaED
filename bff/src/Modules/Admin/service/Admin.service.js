@@ -6,6 +6,14 @@ import { userRepository } from '../../User/repository/User.repository.js';
 import { courseRepository } from '../../Course/repository/Course.repository.js';
 import { FirebaseAuthAdapter } from '../../../adapters/firebaseAdapter.js';
 
+// Role and ban changes must apply at once: drop the cached profile the auth
+// middleware reads (audit #14).
+async function updateProfileAndClearCache(uid, updates) {
+  const updated = await userRepository.updateProfile(uid, updates);
+  await cacheClient.del(`user_profile_${uid}`);
+  return updated;
+}
+
 export class AdminService {
   // Get dashboard statistics (admin only)
   async getStats(user) {
@@ -151,7 +159,7 @@ export class AdminService {
       throw new Error('Unauthorized');
     }
     await FirebaseAuthAdapter.updateUser(targetUserId, { disabled: true });
-    return await userRepository.updateProfile(targetUserId, { banned: true });
+    return await updateProfileAndClearCache(targetUserId, { banned: true });
   }
 
   async unbanUser(user, targetUserId) {
@@ -159,7 +167,7 @@ export class AdminService {
       throw new Error('Unauthorized');
     }
     await FirebaseAuthAdapter.updateUser(targetUserId, { disabled: false });
-    return await userRepository.updateProfile(targetUserId, { banned: false });
+    return await updateProfileAndClearCache(targetUserId, { banned: false });
   }
 
   // Approve instructor application (admin only)
@@ -180,7 +188,7 @@ async approveInstructor(user, targetUserId) {
 
   await FirebaseAuthAdapter.setCustomClaims(targetUserId, claims);
 
-  return await userRepository.updateProfile(targetUserId, {
+  return await updateProfileAndClearCache(targetUserId, {
     isInstructor: true,
     instructorStatus: 'approved',
     role: 'instructor',
@@ -198,7 +206,7 @@ async declineInstructor(user, targetUserId, reason) {
     throw new Error('User not found');
   }
 
-  return await userRepository.updateProfile(targetUserId, {
+  return await updateProfileAndClearCache(targetUserId, {
     instructorStatus: 'declined',
     instructorDeclineReason: reason || 'Application requirements not met',
   });
