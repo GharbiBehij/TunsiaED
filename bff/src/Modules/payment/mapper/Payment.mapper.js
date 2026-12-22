@@ -48,6 +48,7 @@ export const PaymentMapper = {
       id: paymentId, // Alias for backward compatibility
       userId: entity.userId,
       courseId: entity.courseId,
+      planId: entity.planId || null,
       courseTitle: entity.courseTitle,
       amount: entity.amount,
       originalAmount: entity.originalAmount || null,

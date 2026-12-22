@@ -20,6 +20,7 @@ import { router as progressRouter } from './Modules/Progress/api/Progress.routes
 import { registerPromoCodeRoutes } from './Modules/PromoCode/index.js';
 import CartRouter from './Modules/Cart/api/Cart.routes.js';
 import { createRateLimiters } from './middlewares/rateLimiter.js';
+import { paymentController } from './Modules/payment/Api/Payment.controller.js';
 
 /**
  * Which proxies to trust for req.ip / X-Forwarded-For.
@@ -85,6 +86,14 @@ export function createApp() {
   });
 
   // Preflight: OPTIONS requests are answered by the cors() middleware above.
+
+  // Stripe webhook: raw body for signature verification, and ahead of the rate
+  // limiters (Stripe retries from a few IPs). Authenticated by signature only.
+  app.post(
+    '/api/v1/payment/stripe/webhook',
+    express.raw({ type: 'application/json' }),
+    (req, res) => paymentController.stripeWebhook(req, res)
+  );
 
   // Body parsing
   app.use(express.json());

@@ -4,7 +4,7 @@ import { it, expect, vi } from 'vitest';
 // `enrollmentDate`; Firestore drops documents missing the sort field.
 const written = [];
 vi.mock('../../src/config/firebase.js', () => ({
-  db: { collection: () => ({ add: async (doc) => { written.push(doc); return { id: 'e1' }; } }) },
+  db: { collection: () => ({ doc: () => ({ create: async (doc) => { written.push(doc); } }) }) },
   auth: {},
 }));
 const { enrollmentDao } = await import('../../src/Modules/Enrollement/model/dao/Enrollement.dao.js');

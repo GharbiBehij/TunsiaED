@@ -28,8 +28,18 @@ export class EnrollmentDao {
       transactionId: transactionId || null,
     };
 
-    const docRef = await this.collection.add(enrollmentDoc);
-    return { enrollmentId: docRef.id, ...enrollmentDoc };
+    // One enrollment per user and course: the id makes duplicates impossible,
+    // and a repeated fulfillment returns the existing enrollment.
+    const enrollmentId = `${userId}_${data.courseId}`;
+    const ref = this.collection.doc(enrollmentId);
+    try {
+      await ref.create(enrollmentDoc);
+      return { enrollmentId, ...enrollmentDoc };
+    } catch (error) {
+      if (error.code !== 6) throw error; // 6 = ALREADY_EXISTS
+      const existing = await ref.get();
+      return { enrollmentId, ...existing.data() };
+    }
   }
 
   async getEnrollmentById(enrollmentId) {

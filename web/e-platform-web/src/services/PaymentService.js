@@ -223,7 +223,7 @@ class PaymentService {
       hasPhone: !!paymentData.phone,
     });
 
-    const res = await fetch(`${API_URL}/api/v1/payment/paymee/initiate`, {
+    const res = await fetch(`${API_URL}/api/v1/payment/checkout`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

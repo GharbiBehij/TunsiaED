@@ -22,9 +22,7 @@ describe('purchase fulfillment', () => {
     world.addCourse({ courseId: 'c1', title: 'C1', price: 50 });
     const payment = world.addPayment({ userId: 's1', courseId: 'c1', courseTitle: 'C1', amount: 50 });
 
-    await coursePurchaseOrchestrator.completePurchase({ uid: 's1', email: 's@example.test' }, {
-      paymentId: payment.paymentId, gatewayTransactionId: 'gw1', paymentGateway: 'test',
-    });
+    await coursePurchaseOrchestrator.fulfillPayment(payment.paymentId, { gateway: 'test', gatewayTransactionId: 'gw1' });
 
     const [enrollment] = world.enrollments;
     expect(enrollment.paymentId).toBe(payment.paymentId);

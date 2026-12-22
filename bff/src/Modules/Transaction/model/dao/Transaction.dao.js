@@ -38,8 +38,20 @@ export class TransactionDao {
       updated_at: new Date(),
     };
 
-    const docRef = await this.collection.add(docData);
-    return { transactionId: docRef.id, ...docData };
+    if (!data.transactionId) {
+      const docRef = await this.collection.add(docData);
+      return { transactionId: docRef.id, ...docData };
+    }
+    // Caller-supplied id (fulfillment uses txn_<paymentId>): idempotent creation.
+    const ref = this.collection.doc(data.transactionId);
+    try {
+      await ref.create(docData);
+      return { transactionId: data.transactionId, ...docData };
+    } catch (error) {
+      if (error.code !== 6) throw error; // 6 = ALREADY_EXISTS
+      const existing = await ref.get();
+      return { transactionId: data.transactionId, ...existing.data() };
+    }
   }
 
   async getById(transactionId) {

@@ -269,18 +269,10 @@ export default function SecureCheckout({
         throw new Error('Failed to initiate purchase. Please try again.');
       }
 
-      const confirmationData = {
-        paymentId: initiateResult.paymentId,
-        gatewayTransactionId: `TXN_${Date.now()}`,
-        paymentGateway: paymentMethod,
-      };
-
-      const completeResult = await completePurchase.mutateAsync(confirmationData);
-
-      setStep('success');
-      if (onSuccess) {
-        onSuccess(completeResult);
-      }
+      // Payment is confirmed by Stripe's webhook, never by the browser:
+      // send the user to Stripe Checkout and let the result page poll the status.
+      const checkout = await initiatePaymee.mutateAsync({ paymentId: initiateResult.paymentId });
+      window.location.href = checkout.checkoutUrl;
     } catch (error) {
       console.error('Payment failed:', error);
       setStep('error');

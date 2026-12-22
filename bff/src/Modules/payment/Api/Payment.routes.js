@@ -24,17 +24,10 @@ router.post('/purchase/initiate', authenticate, paymentController.initiatePurcha
 // Purchase status orchestrator - returns complete purchase status
 router.get('/purchase/:paymentId/status', authenticate, paymentController.getPurchaseStatus);
 
-// STRIPE GATEWAY ROUTES - International payment gateway integration
-// Initiate Stripe payment - creates payment and returns Stripe Checkout URL
-//router.post('/stripe/initiate', authenticate, paymentController.initiateStripePayment);
-// Stripe webhook - receives payment status from Stripe (no auth, verified by signature)
-//router.post('/stripe/webhook', paymentController.handleStripeWebhook);
-// Check Stripe payment status by session ID
-//router.get('/stripe/status/:token', authenticate, paymentController.getStripePaymentStatus);
-
-router.post('/paymee/initiate', authenticate, paymentController.initiatePayment);
-router.post('/paymee/webhook', paymentController.processWebhook);
-router.get('/paymee/status/:token', authenticate, paymentController.getPaymentStatus);
+// STRIPE CHECKOUT (test mode): start hosted checkout for a pending payment.
+// The webhook (POST /payment/stripe/webhook) is mounted in src/app.js, before the
+// JSON body parser and the rate limiters: it needs the raw body.
+router.post('/checkout', authenticate, paymentController.startCheckout);
 
 // MANUAL PAYMENT SIMULATION (for testing when payment gateway is unavailable)
 // Simulates a payment and sends email notification

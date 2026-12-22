@@ -6,6 +6,7 @@ import { userService } from '../../User/service/User.service.js';
 import { userRepository } from '../../User/repository/User.repository.js';
 import { courseService } from '../../Course/service/Course.service.js';
 import emailService from '../../../utils/EmailService.js';
+import { verifyWebhookEvent } from '../../../adapters/stripeGateway.js';
 
 export class PaymentController {
   // ===== DIRECT SERVICE ROUTES =====
@@ -149,164 +150,37 @@ export class PaymentController {
     }
   }
 
-  // ===== PAYMEE GATEWAY ROUTES (replacing Stripe) =====
+  // ===== STRIPE CHECKOUT =====
 
-  /**
-   * Initiate Paymee payment
-   * Uses orchestrator for proper flow: Controller → Orchestrator → PaymentService → Paymee
-   * @param {Object} req.body - { paymentId, note, firstName, lastName, email, phone }
-   */
-  async initiatePayment(req, res) {
-    const requestId = `REQ_${Date.now()}`;
-    console.log(`🚀 [${requestId}] Paymee payment initiation started`);
-    
+  /** POST /payment/checkout { paymentId } → { checkoutUrl } */
+  async startCheckout(req, res) {
     try {
-      const userId = req.user?.uid;
-      if (!userId) {
-        console.log(`⛔ [${requestId}] Authentication required`);
-        return res.status(401).json({ error: 'Authentication required' });
-      }
-
-      console.log(`👤 [${requestId}] User ID:`, userId);
-      const user = await userService.getUserByUidInternal(userId);
-      console.log(`✅ [${requestId}] User found:`, user.email);
-      const { paymentId, note, firstName, lastName, email, phone } = req.body;
-
-      console.log(`📥 [${requestId}] Received payment data:`, {
-        paymentId,
-        note,
-        firstName,
-        lastName,
-        email,
-        phone,
-        hasEmail: !!email,
-        hasPhone: !!phone,
-        userEmail: user.email,
-        userPhone: user.phone,
-      });
-
-      if (!paymentId) {
-        return res.status(400).json({ error: 'paymentId is required' });
-      }
-
-      const result = await coursePurchaseOrchestrator.initiatePaymeeCheckout(user, paymentId, {
-        note: note || 'Course Purchase',
-        firstName: firstName || user.firstName || 'Customer',
-        lastName: lastName || user.lastName || 'User',
-        email: email || user.email,
-        phone: phone || user.phone || '+21600000000',
-      });
-
-      console.log(`✅ [${requestId}] Paymee payment initiated successfully:`, result.paymentId);
+      const { paymentId } = req.body;
+      if (!paymentId) return res.status(400).json({ error: 'paymentId is required' });
+      const result = await coursePurchaseOrchestrator.startCheckout(req.user, paymentId);
       res.status(201).json(result);
     } catch (error) {
-      console.error('Paymee initiation error:', error);
-      res.status(400).json({ error: error.message });
+      res.status(error.status || 502).json({ error: error.message });
     }
   }
 
   /**
-   * Handle Paymee webhook
-   * Receives payment status from Paymee after payment attempt
-   * No authentication - integrity verified via checksum in PaymeeService
+   * POST /payment/stripe/webhook (raw body, no auth: verified by signature).
+   * 2xx only once the event is fully handled, so Stripe retries on failure.
    */
-  async processWebhook(req, res) {
-    const webhookId = `WHK_${Date.now()}`;
-    console.log(`🔔 [${webhookId}] Paymee webhook received:`, {
-      timestamp: new Date().toISOString()
-    });
-
-    const webhookData = req.body;
-
-    // 1) Immediately acknowledge to Paymee
-    res.status(200).json({ received: true });
-
-    // 2) Continue processing in the background
-    (async () => {
-      try {
-        console.log(`🔄 [${webhookId}] Processing webhook through orchestrator...`);
-        const { verified, webhookResult } =
-          await coursePurchaseOrchestrator.processPaymeeWebhook(webhookData);
-
-        console.log(`✅ [${webhookId}] Orchestrator webhook processing complete:`, {
-          verified,
-          success: webhookResult.success,
-          orderId: webhookResult.orderId,
-          transactionId: webhookResult.transactionId
-        });
-
-        console.log(`🔍 [${webhookId}] Looking up payment:`, webhookResult.orderId);
-        const payment = await paymentService.getPaymentById(webhookResult.orderId);
-
-        if (!payment) {
-          console.error(`❌ [${webhookId}] Payment not found:`, webhookResult.orderId);
-          return;
-        }
-
-        console.log(`✅ [${webhookId}] Payment found:`, {
-          paymentId: payment.paymentId,
-          status: payment.status,
-          userId: payment.userId,
-          courseId: payment.courseId
-        });
-
-        if (payment.status === 'completed') {
-          console.log(`⚠️  [${webhookId}] Idempotency: already completed`, {
-            paymentId: webhookResult.orderId,
-            status: payment.status
-          });
-          return;
-        }
-
-        console.log(`🔄 [${webhookId}] Delegating to orchestrator for completion...`);
-        const completionResult =
-          await coursePurchaseOrchestrator.handleWebhookCompletion(webhookResult, payment);
-
-        if (completionResult.success) {
-          console.log(`🎉 [${webhookId}] Paymee payment completed successfully:`, webhookResult.orderId);
-        } else {
-          console.log(`❌ [${webhookId}] Paymee payment failed:`, webhookResult.orderId);
-        }
-
-        console.log(`✅ [${webhookId}] Background webhook processing finished`);
-      } catch (error) {
-        console.error(`💥 [${webhookId}] Paymee webhook background error:`, {
-          error: error.message,
-          stack: error.stack
-        });
-      }
-    })();
-  }
-
-  /**
-   * Get Paymee payment status by token
-   * For Paymee, you typically track by our own payment, not the gateway token.
-   * Here we assume token is stored as paymeeToken in payment document.
-   */
-  async getPaymentStatus(req, res) {
+  async stripeWebhook(req, res) {
+    let event;
     try {
-      const userId = req.user?.uid;
-      if (!userId) {
-        return res.status(401).json({ error: 'Authentication required' });
-      }
-
-      const { token } = req.params;
-
-      // Find internal payment by Paymee token
-      const payment = await paymentService.getPaymentByPaymeeToken(token);
-
-      if (!payment || (payment.userId !== userId && !req.user.isAdmin)) {
-        return res.status(404).json({ error: 'Payment not found' });
-      }
-
-      res.status(200).json({
-        paymentId: payment.paymentId,
-        status: payment.status,
-        courseId: payment.courseId,
-        amount: payment.amount,
-      });
+      event = verifyWebhookEvent(req.body, req.headers['stripe-signature']);
     } catch (error) {
-      res.status(400).json({ error: error.message });
+      return res.status(400).json({ error: `Webhook signature verification failed: ${error.message}` });
+    }
+    try {
+      const result = await coursePurchaseOrchestrator.handleStripeEvent(event);
+      res.status(200).json({ received: true, ...result });
+    } catch (error) {
+      console.error(`Stripe webhook ${event.id} (${event.type}) failed:`, error);
+      res.status(500).json({ error: 'Fulfillment failed; Stripe will retry' });
     }
   }
 
@@ -349,12 +223,10 @@ export class PaymentController {
         });
         console.log('💳 [PaymentSim] Payment created with ID:', payment.paymentId);
 
-        const confirmationData = {
-          paymentId: payment.paymentId,
+        const result = await coursePurchaseOrchestrator.fulfillPayment(payment.paymentId, {
+          gateway: 'simulation',
           gatewayTransactionId: transactionId,
-          paymentGateway: 'simulation',
-        };
-        const result = await coursePurchaseOrchestrator.completePurchase(user, confirmationData);
+        });
 
         await emailService.sendPaymentSuccessEmail({
           email: user.email,
@@ -371,7 +243,7 @@ export class PaymentController {
           message: 'Payment simulated successfully. Check your email for confirmation.',
           paymentId: payment.paymentId,
           transactionId,
-          enrollment: result.enrollment,
+          enrollments: result.enrollments,
         });
       } else {
         const payment = await paymentService.createPaymentInternal({

@@ -3,7 +3,6 @@
 import { paymentRepository } from '../repository/Payment.repository.js';
 import { PaymentPermission } from './PaymentPermission.js';
 import { PaymentMapper } from '../mapper/Payment.mapper.js';
-import { paymeeService } from './PaymeeService.js';
 
 export class PaymentService {
   _toModel(raw) {
@@ -87,82 +86,9 @@ export class PaymentService {
   // PAYMEE INTEGRATION METHODS
   // ====================================================================
 
-  /**
-   * Initiate Paymee payment for an existing payment record
-   * Updates existing payment with Paymee token & checkout URL
-   */
-  async initiatePaymeePaymentForExistingPayment(userId, paymentId, gatewayData) {
-    const payment = await this.getPaymentById(paymentId);
-    if (!payment) {
-      throw new Error('Payment not found');
-    }
-    if (payment.userId !== userId) {
-      throw new Error('Unauthorized: Payment does not belong to this user');
-    }
-    if (payment.status === 'completed') {
-      throw new Error('Payment already completed');
-    }
 
-    const paymeePayload = {
-      amount: payment.amount,
-      note: gatewayData.note || `Payment: ${payment.courseTitle || 'Course Purchase'}`,
-      firstName: gatewayData.firstName || 'Customer',
-      lastName: gatewayData.lastName || 'User',
-      email: gatewayData.email,
-      phone: gatewayData.phone || '+21600000000',
-      orderId: payment.paymentId,
-    };
 
-    console.log('💳 [PaymentService] Sending to Paymee API:', {
-      amount: paymeePayload.amount,
-      note: paymeePayload.note,
-      firstName: paymeePayload.firstName,
-      lastName: paymeePayload.lastName,
-      email: paymeePayload.email,
-      phone: paymeePayload.phone,
-      orderId: paymeePayload.orderId,
-      hasEmail: !!paymeePayload.email,
-      hasPhone: !!paymeePayload.phone,
-    });
 
-    try {
-      const paymeeResult = await paymeeService.initiatePayment(paymeePayload);
-
-      await this.updatePaymentInternal(payment.paymentId, {
-        paymeeToken: paymeeResult.token,
-        checkoutUrl: paymeeResult.paymentUrl,
-        paymentMethod: 'paymee',
-        status: 'pending',
-      });
-
-      return {
-        success: true,
-        paymentId: payment.paymentId,
-        sessionId: paymeeResult.token,
-        checkoutUrl: paymeeResult.paymentUrl,
-        amount: payment.amount,
-        currency: payment.currency || 'TND',
-      };
-    } catch (err) {
-      await this.updatePaymentInternal(payment.paymentId, {
-        status: 'failed',
-        failureReason: err.message,
-      });
-      throw err;
-    }
-  }
-
-  async getPaymentByPaymeeToken(token) {
-    const raw = await paymentRepository.findByPaymeeToken(token);
-    return this._toModel(raw);
-  }
-
-  /**
-   * Process Paymee webhook: verify checksum and normalize
-   */
-  async processPaymeeWebhook(webhookData) {
-    return paymeeService.processWebhook(webhookData);
-  }
 }
 
 export const paymentService = new PaymentService();

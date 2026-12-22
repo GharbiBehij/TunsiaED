@@ -8,6 +8,13 @@ import { userService } from '../Modules/User/service/User.service.js';
 import { cacheClient, REDIS_KEY_REGISTRY } from '../core/cache/cacheClient.js';
 import { adminService } from '../Modules/Admin/service/Admin.service.js';
 import { cartService } from '../Modules/Cart/service/Cart.service.js';
+import { createCheckoutSession, toMinorUnits, checkoutCurrency } from '../adapters/stripeGateway.js';
+import emailService from '../utils/EmailService.js';
+
+const FRONTEND_BASE_URL = process.env.FRONTEND_BASE_URL || 'https://tunisiaed-811f6.web.app';
+const CYCLE_DAYS = { month: 30, monthly: 30, year: 365, yearly: 365, annual: 365 };
+
+const httpError = (message, status) => Object.assign(new Error(message), { status });
 
 export class CoursePurchaseOrchestrator {
   /**
@@ -153,297 +160,164 @@ export class CoursePurchaseOrchestrator {
   }
 
   /**
-   * Initiate Paymee Checkout for existing payment
+   * Start Stripe Checkout for one of the user's pending payments.
+   * The amount comes from the stored payment, which only server flows create.
    */
-  async initiatePaymeeCheckout(user, paymentId, customerData) {
-    console.log('🔄 [Orchestrator] initiatePaymeeCheckout called:', {
-      userId: user.uid,
+  async startCheckout(user, paymentId) {
+    const payment = await paymentService.getPaymentById(paymentId);
+    if (!payment || payment.userId !== user.uid) throw httpError('Payment not found', 404);
+    if (payment.status !== 'pending') throw httpError(`Payment is ${payment.status}`, 409);
+
+    const currency = checkoutCurrency();
+    const session = await createCheckoutSession({
       paymentId,
-      email: customerData.email,
+      userId: user.uid,
+      email: user.email,
+      title: payment.courseTitle,
+      amountMinor: toMinorUnits(payment.amount, currency),
+      currency,
+      successUrl: `${FRONTEND_BASE_URL}/payment/${paymentId}?status=success`,
+      cancelUrl: `${FRONTEND_BASE_URL}/payment/${paymentId}?status=cancel`,
     });
 
-    console.log('💳 [Orchestrator] Initiating Paymee checkout session for existing payment...');
-    const paymeeResult = await paymentService.initiatePaymeePaymentForExistingPayment(
-      user.uid,
-      paymentId,
-      {
-        note: customerData.note || 'Course Purchase',
-        firstName: customerData.firstName || user.firstName || 'Customer',
-        lastName: customerData.lastName || user.lastName || 'User',
-        email: customerData.email || user.email,
-        phone: customerData.phone || user.phone || '+21600000000',
-      }
-    );
-
-    console.log('✅ [Orchestrator] Paymee checkout session created:', paymeeResult.sessionId);
-    await cacheClient.invalidate(REDIS_KEY_REGISTRY.STUDENT_DASHBOARD(user.uid));
-    return paymeeResult;
+    await paymentService.updatePaymentInternal(paymentId, {
+      stripeSessionId: session.id,
+      checkoutUrl: session.url,
+      paymentMethod: 'stripe',
+    });
+    return { paymentId, checkoutUrl: session.url, sessionId: session.id };
   }
 
   /**
-   * Complete purchase (creates transaction + enrollment(s))
-   * Called after payment confirmation (webhook or frontend)
+   * Handle a verified Stripe event. Throws only on errors worth a retry
+   * (the webhook then answers 500 and Stripe redelivers).
    */
-  async completePurchase(user, confirmationData) {
-    console.log('🔄 [Orchestrator] completePurchase called:', {
-      userId: user.uid,
-      paymentId: confirmationData.paymentId,
-      gatewayTransactionId: confirmationData.gatewayTransactionId,
-    });
+  async handleStripeEvent(event) {
+    const session = event.data?.object;
+    const paymentId = session?.metadata?.paymentId;
+    if (!paymentId || session.object !== 'checkout.session') return { ignored: true };
 
-    console.log('🔍 [Orchestrator] Fetching payment details...');
-    const payment = await paymentService.getPaymentById(confirmationData.paymentId);
-    if (!payment) {
-      console.error('❌ [Orchestrator] Payment not found:', confirmationData.paymentId);
-      throw new Error('Payment not found');
-    }
-    console.log('✅ [Orchestrator] Payment found:', {
-      paymentId: payment.paymentId,
-      status: payment.status,
-      amount: payment.amount,
-    });
+    const payment = await paymentService.getPaymentById(paymentId);
+    if (!payment) return { ignored: true, reason: 'unknown payment' };
 
-    if (payment.userId !== user.uid) {
-      throw new Error('Unauthorized: Payment does not belong to this user');
-    }
-
-    // Idempotency
-    if (payment.status === 'completed') {
-      console.log('⚠️ [Orchestrator] Idempotency check: Payment already completed:', {
-        paymentId: payment.paymentId,
-        status: payment.status,
-      });
-
-      let transaction = null;
-      if (payment.transactionId) {
-        transaction = await transactionService.getTransactionById(payment.transactionId);
+    switch (event.type) {
+      case 'checkout.session.completed':
+      case 'checkout.session.async_payment_succeeded': {
+        if (session.payment_status !== 'paid') return { ignored: true, reason: 'not paid yet' };
+        const currency = checkoutCurrency();
+        const matches =
+          session.amount_total === toMinorUnits(payment.amount, currency) &&
+          session.currency === currency &&
+          session.client_reference_id === payment.userId;
+        if (!matches) {
+          await this.failPayment(payment, 'Paid amount, currency or customer does not match the payment');
+          return { failed: true };
+        }
+        return this.fulfillPayment(paymentId, {
+          gateway: 'stripe',
+          gatewayTransactionId: session.payment_intent || session.id,
+        });
       }
-
-      let enrollments = [];
-      if (payment.paymentType === 'bundle_purchase' && payment.cartItems?.length) {
-        const userEnrollments = await enrollmentService.getUserEnrollments(user.uid);
-        enrollments = userEnrollments.filter((e) =>
-          payment.cartItems.some((ci) => ci.courseId === e.courseId)
-        );
-      } else if (payment.courseId && payment.paymentType !== 'subscription') {
-        const userEnrollments = await enrollmentService.getUserEnrollments(user.uid);
-        const single = userEnrollments.find((e) => e.courseId === payment.courseId);
-        if (single) enrollments = [single];
-      }
-
-      return {
-        success: true,
-        transaction: transaction
-          ? {
-              transactionId: transaction.transactionId,
-              amount: transaction.amount,
-              status: transaction.status,
-            }
-          : null,
-        enrollments: enrollments.map((e) => ({
-          enrollmentId: e.enrollmentId,
-          courseId: e.courseId,
-          courseTitle: e.courseTitle,
-          enrolledAt: e.enrolledAt,
-        })),
-        message: 'Payment already completed (idempotent)',
-      };
+      case 'checkout.session.expired':
+      case 'checkout.session.async_payment_failed':
+        await this.failPayment(payment, event.type === 'checkout.session.expired' ? 'Checkout expired' : 'Payment failed');
+        return { failed: true };
+      default:
+        return { ignored: true };
     }
+  }
 
-    console.log('💳 [Orchestrator] Creating transaction record...');
+  async failPayment(payment, reason) {
+    if (payment.status !== 'pending') return;
+    await paymentService.updatePaymentInternal(payment.paymentId, { status: 'failed', failureReason: reason });
+  }
+
+  /**
+   * Fulfill a confirmed payment: transaction, enrollments, subscription, cart cleanup.
+   * Every step is idempotent (deterministic ids) and the payment is marked completed
+   * last, so a failure part-way leaves it pending and a retry finishes the job.
+   */
+  async fulfillPayment(paymentId, { gateway, gatewayTransactionId }) {
+    const payment = await paymentService.getPaymentById(paymentId);
+    if (!payment) throw httpError('Payment not found', 404);
+    if (payment.status === 'completed') return { success: true, alreadyFulfilled: true, paymentId };
+
+    const userId = payment.userId;
     const transaction = await transactionService.createTransactionInternal({
-      paymentId: payment.paymentId,
-      userId: user.uid,
+      transactionId: `txn_${paymentId}`,
+      paymentId,
+      userId,
       courseId: payment.courseId || null,
-      transactionType:
-        payment.paymentType === 'bundle_purchase' ? 'bundle_purchase' : 'course_purchase',
+      transactionType: payment.paymentType || 'course_purchase',
       amount: payment.amount,
       currency: payment.currency,
       status: 'completed',
-      gatewayTransactionId: confirmationData.gatewayTransactionId || null,
-      paymentGateway: confirmationData.paymentGateway || null,
-      description: `Purchase of ${payment.courseTitle}`,
+      gatewayTransactionId: gatewayTransactionId || null,
+      paymentGateway: gateway,
+      description: `Purchase of ${payment.courseTitle || payment.paymentType}`,
     });
-    console.log('✅ [Orchestrator] Transaction created:', transaction.transactionId);
 
-    console.log('💾 [Orchestrator] Updating payment status to completed...');
-    await paymentService.updatePaymentInternal(payment.paymentId, {
+    const courses =
+      payment.paymentType === 'bundle_purchase'
+        ? payment.cartItems || []
+        : payment.courseId && payment.paymentType !== 'subscription'
+          ? [{ courseId: payment.courseId, courseTitle: payment.courseTitle }]
+          : [];
+
+    const enrollments = [];
+    for (const item of courses) {
+      enrollments.push(
+        await enrollmentService.createEnrollmentInternal(userId, {
+          courseId: item.courseId,
+          courseTitle: item.courseTitle,
+          paymentId,
+          transactionId: transaction.transactionId,
+        })
+      );
+      if (payment.paymentType === 'bundle_purchase') await cartService.removeFromCartByCourseId(userId, item.courseId);
+    }
+
+    if (payment.paymentType === 'subscription' && payment.planId) {
+      const plan = await adminService.getSubscriptionPlanByIdPublic(payment.planId);
+      const days = CYCLE_DAYS[plan?.billingCycle] || 30;
+      await userService.updateSubscriptionStatusInternal(userId, {
+        hasActiveSubscription: true,
+        activePlanId: payment.planId,
+        subscriptionExpiresAt: new Date(Date.now() + days * 86400000),
+      });
+    }
+
+    await paymentService.updatePaymentInternal(paymentId, {
       status: 'completed',
       transactionId: transaction.transactionId,
     });
-    console.log('✅ [Orchestrator] Payment status updated to completed');
 
-    let enrollments = [];
-
-    if (payment.paymentType === 'bundle_purchase' && payment.cartItems?.length) {
-      console.log('📝 [Orchestrator] Creating enrollments for bundle items...');
-      for (const item of payment.cartItems) {
-        const enrollment = await enrollmentService.createEnrollmentInternal(user.uid, {
-          courseId: item.courseId,
-          courseTitle: item.courseTitle,
-          paymentId: payment.paymentId,
-          transactionId: transaction.transactionId,
-        });
-        enrollments.push(enrollment);
-
-        await cartService.removeFromCartByCourseId(user.uid, item.courseId);
-      }
-    } else if (payment.courseId && payment.paymentType !== 'subscription') {
-      console.log('📝 [Orchestrator] Creating enrollment for single course:', payment.courseId);
-      const enrollment = await enrollmentService.createEnrollmentInternal(user.uid, {
-        courseId: payment.courseId,
-        courseTitle: payment.courseTitle,
-        paymentId: payment.paymentId,
-        transactionId: transaction.transactionId,
-      });
-      enrollments.push(enrollment);
-    } else {
-      console.log('⏭️ [Orchestrator] Skipping enrollment (subscription or no courseId)');
-    }
-
-    // Event emissions removed - FCM push notifications no longer used
-
-    console.log('🗑️ [Orchestrator] Invalidating cache keys for enrollment creation...');
+    await cacheClient.del(`user_profile_${userId}`);
     await cacheClient.delPattern(REDIS_KEY_REGISTRY.PATTERNS.STUDENT_DASHBOARD);
     await cacheClient.delPattern(REDIS_KEY_REGISTRY.PATTERNS.INSTRUCTOR_DASHBOARD);
     await cacheClient.delPattern(REDIS_KEY_REGISTRY.PATTERNS.ENROLLMENTS);
 
-    // Send email notification for successful purchase
     try {
-      const emailService = (await import('../utils/EmailService.js')).default;
-      console.log('📧 [Orchestrator] Sending purchase success email to:', user.email);
-      const emailResult = await emailService.sendPaymentSuccessEmail({
-        email: user.email,
-        firstName: user.firstName || 'Student',
-        lastName: user.lastName || '',
+      const user = await userService.getUserByUidInternal(userId);
+      await emailService.sendPaymentSuccessEmail({
+        email: user?.email,
+        firstName: user?.name || 'Student',
+        lastName: '',
         courseTitle: payment.courseTitle,
         amount: payment.amount,
         transactionId: transaction.transactionId,
-        paymentMethod: payment.paymentMethod || 'Manual',
+        paymentMethod: gateway,
       });
-      console.log(
-        `${emailResult?.success !== false ? '✅' : '❌'} [Orchestrator] Email sent:`,
-        emailResult?.success !== false ? 'success' : emailResult?.error
-      );
-    } catch (emailError) {
-      console.error('❌ [Orchestrator] Failed to send success email:', emailError.message);
-      // Don't fail the purchase if email fails
+    } catch (error) {
+      console.error('Purchase email failed (purchase is complete):', error.message);
     }
 
-    console.log('✅ [Orchestrator] completePurchase finished successfully');
     return {
       success: true,
-      transaction: {
-        transactionId: transaction.transactionId,
-        amount: transaction.amount,
-        status: transaction.status,
-      },
-      enrollments: enrollments.map((e) => ({
-        enrollmentId: e.enrollmentId,
-        courseId: e.courseId,
-        courseTitle: e.courseTitle,
-        enrolledAt: e.enrolledAt,
-      })),
-      hasActiveSubscription:
-        payment.paymentType === 'subscription' && payment.planId ? true : undefined,
+      paymentId,
+      transaction: { transactionId: transaction.transactionId, amount: transaction.amount, status: transaction.status },
+      enrollments: enrollments.map((e) => ({ enrollmentId: e.enrollmentId, courseId: e.courseId })),
     };
-  }
-
-  /**
-   * Process Paymee Webhook
-   */
-  async processPaymeeWebhook(webhookData) {
-    console.log('🔔 [Orchestrator] processPaymeeWebhook called');
-    const webhookResult = await paymentService.processPaymeeWebhook(webhookData);
-    console.log('✅ [Orchestrator] Webhook processed:', {
-      success: webhookResult.success,
-      orderId: webhookResult.orderId,
-      transactionId: webhookResult.transactionId,
-    });
-    return {
-      verified: true,
-      event: null,
-      webhookResult,
-    };
-  }
-
-  /**
-   * Handle Webhook Completion (Paymee version)
-   */
-  async handleWebhookCompletion(webhookResult, payment) {
-    console.log('🔄 [Orchestrator] handleWebhookCompletion called:', {
-      orderId: webhookResult.orderId,
-      success: webhookResult.success,
-    });
-
-    const user = await userService.getUserByUidInternal(payment.userId);
-    const course = payment.courseId
-      ? await courseService.getCourseByIdInternal(payment.courseId)
-      : null;
-    const courseTitle = course?.title || payment.courseTitle || 'Course Purchase';
-
-    if (webhookResult.success) {
-      console.log('💰 [Orchestrator] Payment successful - completing purchase...');
-
-      const confirmationData = {
-        paymentId: payment.paymentId,
-        gatewayTransactionId: String(webhookResult.transactionId),
-        paymentGateway: 'Paymee',
-      };
-
-      const orchestratorResult = await this.completePurchase(user, confirmationData);
-      console.log('✅ [Orchestrator] Purchase completed:', {
-        transactionId: orchestratorResult.transaction?.transactionId,
-        enrollmentsCount: orchestratorResult.enrollments?.length ?? 0,
-      });
-
-      const emailService = (await import('../utils/EmailService.js')).default;
-      console.log('📧 [Orchestrator] Sending success email to:', user.email);
-      const emailResult = await emailService.sendPaymentSuccessEmail({
-        email: user.email,
-        firstName: user.firstName || webhookResult.customer?.firstName || 'Customer',
-        lastName: user.lastName || webhookResult.customer?.lastName || '',
-        courseTitle,
-        amount: webhookResult.amount,
-        transactionId: String(webhookResult.transactionId),
-        paymentMethod: 'Paymee',
-      });
-      console.log(
-        `${emailResult?.success !== false ? '✅' : '❌'} [Orchestrator] Email sent:`,
-        emailResult?.success !== false ? 'success' : emailResult?.error
-      );
-
-      return {
-        success: true,
-        message: 'Payment completed successfully',
-        transaction: orchestratorResult.transaction,
-        enrollments: orchestratorResult.enrollments,
-      };
-    } else {
-      console.log('❌ [Orchestrator] Payment failed - updating status...');
-
-      await paymentService.updatePaymentInternal(payment.paymentId, {
-        status: 'failed',
-        failureReason: 'Payment declined by Paymee',
-      });
-      console.log('✅ [Orchestrator] Payment status updated to failed');
-
-      const emailService = (await import('../utils/EmailService.js')).default;
-      console.log('📧 [Orchestrator] Sending failure email to:', user.email);
-      await emailService.sendPaymentFailedEmail({
-        email: user.email,
-        firstName: user.firstName || webhookResult.customer?.firstName || 'Customer',
-        lastName: user.lastName || webhookResult.customer?.lastName || '',
-        courseTitle,
-        amount: payment.amount,
-        reason: 'Payment was declined or cancelled',
-      });
-
-      return {
-        success: false,
-        message: 'Payment failed',
-      };
-    }
   }
 
   /**

@@ -16,8 +16,10 @@ export const world = {
   enrollments: [],
   carts: new Map(),
   transactions: new Map(),
+  plans: [],
   emails: [],
   claims: new Map(), // uid -> custom claims set through the Admin SDK
+  failOnce: new Set(), // e.g. 'createEnrollment': the next call throws once
 
   reset() {
     this.tokens.clear();
@@ -27,8 +29,14 @@ export const world = {
     this.enrollments.length = 0;
     this.carts.clear();
     this.transactions.clear();
+    this.plans.length = 0;
     this.emails.length = 0;
     this.claims.clear();
+    this.failOnce.clear();
+  },
+
+  maybeFail(op) {
+    if (this.failOnce.delete(op)) throw new Error(`injected failure: ${op}`);
   },
 
   /** Register a user and return the bearer token that authenticates as them. */
@@ -121,12 +129,18 @@ export const world = {
 
   enrollmentRepository: {
     async createEnrollment(userId, data, paymentId, transactionId) {
+      world.maybeFail('createEnrollment');
+      // Mirrors the DAO: one enrollment per user and course (id = userId_courseId).
+      const enrollmentId = `${userId}_${data.courseId}`;
+      const existing = world.enrollments.find((e) => e.enrollmentId === enrollmentId);
+      if (existing) return existing;
       const raw = {
-        enrollmentId: id('enr'),
+        enrollmentId,
         userId,
         courseId: data.courseId,
         status: 'active',
         enrollmentDate: new Date(),
+        enrolledAt: new Date(),
         paymentId: paymentId || null,
         transactionId: transactionId || null,
       };
@@ -149,7 +163,12 @@ export const world = {
 
   transactionRepository: {
     async createTransaction(data) {
-      const raw = { transactionId: id('txn'), createdAt: new Date(), ...data };
+      world.maybeFail('createTransaction');
+      // Mirrors the DAO: a caller-supplied transactionId makes creation idempotent.
+      if (data.transactionId && world.transactions.has(data.transactionId)) {
+        return world.transactions.get(data.transactionId);
+      }
+      const raw = { transactionId: data.transactionId || id('txn'), createdAt: new Date(), ...data };
       world.transactions.set(raw.transactionId, raw);
       return raw;
     },
@@ -163,6 +182,12 @@ export const world = {
     },
     async findTransactionsByPayment(paymentId) {
       return [...world.transactions.values()].filter((t) => t.paymentId === paymentId);
+    },
+  },
+
+  adminRepository: {
+    async getSubscriptionPlans() {
+      return world.plans;
     },
   },
 
