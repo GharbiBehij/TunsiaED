@@ -1,6 +1,6 @@
 # 002 — Payments through Stripe Checkout, fulfilled only by a signed webhook
 
-Status: Proposed
+Status: Accepted
 Date: 2026-12-22
 Supersedes: none
 
