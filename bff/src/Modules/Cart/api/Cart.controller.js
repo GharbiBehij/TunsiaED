@@ -203,7 +203,7 @@ export class CartController {
       const userId = req.user?.uid;
       if (!userId) return res.status(401).json({ error: 'Authentication required' });
 
-      const result = await coursePurchaseOrchestrator.checkoutCart({ uid: userId });
+      const result = await coursePurchaseOrchestrator.checkoutCart({ uid: userId }, { promoCode: req.body.promoCode });
       res.status(201).json(result);
     } catch (error) {
       res.status(error.status || 500).json({ error: error.message });

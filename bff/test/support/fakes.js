@@ -17,6 +17,7 @@ export const world = {
   carts: new Map(),
   transactions: new Map(),
   plans: [],
+  promoCodes: new Map(),
   emails: [],
   claims: new Map(), // uid -> custom claims set through the Admin SDK
   failOnce: new Set(), // e.g. 'createEnrollment': the next call throws once
@@ -30,6 +31,7 @@ export const world = {
     this.carts.clear();
     this.transactions.clear();
     this.plans.length = 0;
+    this.promoCodes.clear();
     this.emails.length = 0;
     this.claims.clear();
     this.failOnce.clear();
@@ -182,6 +184,20 @@ export const world = {
     },
     async findTransactionsByPayment(paymentId) {
       return [...world.transactions.values()].filter((t) => t.paymentId === paymentId);
+    },
+  },
+
+  promoCodeRepository: {
+    async findByCode(code) {
+      return world.promoCodes.get(code) || null;
+    },
+    async findById(promoCodeId) {
+      return [...world.promoCodes.values()].find((p) => p.id === promoCodeId) || null;
+    },
+    async incrementUsage(promoCodeId) {
+      const promo = [...world.promoCodes.values()].find((p) => p.id === promoCodeId);
+      if (promo) promo.usedCount = (promo.usedCount || 0) + 1;
+      return promo || null;
     },
   },
 

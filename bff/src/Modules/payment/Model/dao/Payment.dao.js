@@ -30,6 +30,7 @@ export class PaymentDao {
       paymentMethod: data.paymentMethod || null,
       cartItems: data.cartItems || null,
       promoCode: data.promoCode || null,
+      promoCodeId: data.promoCodeId || null,
       promoDiscount: data.promoDiscount || null,
       originalAmount: data.originalAmount || null,
       status: 'pending',

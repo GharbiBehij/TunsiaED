@@ -10,6 +10,7 @@ import { adminService } from '../Modules/Admin/service/Admin.service.js';
 import { cartService } from '../Modules/Cart/service/Cart.service.js';
 import { createCheckoutSession, toMinorUnits, checkoutCurrency } from '../adapters/stripeGateway.js';
 import emailService from '../utils/EmailService.js';
+import { promoCodeService } from '../Modules/PromoCode/service/PromoCode.service.js';
 
 const FRONTEND_BASE_URL = process.env.FRONTEND_BASE_URL || 'https://tunisiaed-811f6.web.app';
 const CYCLE_DAYS = { month: 30, monthly: 30, year: 365, yearly: 365, annual: 365 };
@@ -17,6 +18,25 @@ const CYCLE_DAYS = { month: 30, monthly: 30, year: 365, yearly: 365, annual: 365
 const httpError = (message, status) => Object.assign(new Error(message), { status });
 
 export class CoursePurchaseOrchestrator {
+  /**
+   * Price a purchase on the server, applying an optional promo code.
+   * @returns {Promise<{amount: number, promo: Object}>} promo holds the fields stored on the payment
+   */
+  async _price(subtotal, promoCode, courseId = null) {
+    if (!promoCode) return { amount: subtotal, promo: {} };
+    let result;
+    try {
+      result = await promoCodeService.validatePromoCode(promoCode, subtotal, courseId);
+    } catch (error) {
+      throw httpError(error.message, 400);
+    }
+    const discount = Math.min(result.discount, subtotal);
+    return {
+      amount: Math.round((subtotal - discount) * 1000) / 1000,
+      promo: { promoCode: result.code, promoCodeId: result.promoCodeId, promoDiscount: discount, originalAmount: subtotal },
+    };
+  }
+
   /**
    * Initiate purchase (course or subscription)
    * @param {Object} user - Authenticated user
@@ -82,12 +102,15 @@ export class CoursePurchaseOrchestrator {
       courseTitle: itemTitle,
     });
 
+    const priced = await this._price(itemPrice, purchaseData.promoCode, purchaseData.courseId || null);
+
     const payment = await paymentService.createPaymentInternal({
+      ...priced.promo,
       userId: user.uid,
       courseId: purchaseData.courseId || null,
       planId: purchaseData.planId || null,
       courseTitle: itemTitle,
-      amount: itemPrice,
+      amount: priced.amount,
       currency: itemCurrency,
       paymentType:
         purchaseData.paymentType || (purchaseData.planId ? 'subscription' : 'course_purchase'),
@@ -117,7 +140,7 @@ export class CoursePurchaseOrchestrator {
    * @param {Object} user - Authenticated user ({ uid })
    * @returns {Promise<{paymentId: string, amount: number}>}
    */
-  async checkoutCart(user) {
+  async checkoutCart(user, { promoCode } = {}) {
     const cart = await cartService.getCart(user.uid);
     if (!cart.items.length) {
       const error = new Error('Cart is empty');
@@ -144,12 +167,16 @@ export class CoursePurchaseOrchestrator {
       cartItems.push({ courseId: item.courseId, courseTitle: course.title, price: course.price || 0 });
     }
 
+    const subtotal = cartItems.reduce((sum, item) => sum + item.price, 0);
+    const priced = await this._price(subtotal, promoCode);
+
     const payment = await paymentService.createPaymentInternal({
+      ...priced.promo,
       userId: user.uid,
       cartItems,
       courseId: null,
       courseTitle: `${cartItems.length} courses bundle`,
-      amount: cartItems.reduce((sum, item) => sum + item.price, 0),
+      amount: priced.amount,
       currency: 'TND',
       paymentType: 'bundle_purchase',
       paymentMethod: 'paymee',
@@ -291,6 +318,16 @@ export class CoursePurchaseOrchestrator {
       status: 'completed',
       transactionId: transaction.transactionId,
     });
+
+    // Count the promo use only once the discounted payment is complete. Best effort:
+    // a missed count must not fail a purchase the customer has paid for.
+    if (payment.promoCodeId) {
+      try {
+        await promoCodeService.applyPromoCode(payment.promoCodeId);
+      } catch (error) {
+        console.error('Promo usage count failed:', error.message);
+      }
+    }
 
     await cacheClient.del(`user_profile_${userId}`);
     await cacheClient.delPattern(REDIS_KEY_REGISTRY.PATTERNS.STUDENT_DASHBOARD);
