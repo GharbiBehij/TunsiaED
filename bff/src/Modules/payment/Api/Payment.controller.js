@@ -293,10 +293,9 @@ export class PaymentController {
       const { token } = req.params;
 
       // Find internal payment by Paymee token
-      const raw = await paymentRepository.findByPaymeeToken(token);
-      const payment = raw ? paymentService._toModel(raw) : null;
+      const payment = await paymentService.getPaymentByPaymeeToken(token);
 
-      if (!payment) {
+      if (!payment || (payment.userId !== userId && !req.user.isAdmin)) {
         return res.status(404).json({ error: 'Payment not found' });
       }
 
