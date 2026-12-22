@@ -9,6 +9,7 @@ const router = Router();
 router.get('/', lessonController.getAllLessons);
 router.get('/chapter/:chapterId/list', lessonController.getLessonsByChapter);
 router.get('/course/:courseId/list', lessonController.getLessonsByCourse);
+router.get('/:lessonId/content', authenticate, lessonController.getLessonContent);
 router.get('/:lessonId', lessonController.getLessonById);
 
 // Authenticated write endpoints (instructor/admin only)

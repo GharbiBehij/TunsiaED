@@ -6,6 +6,7 @@ import { courseService } from '../Modules/Course/service/Course.service.js';
 import { chapterService } from '../Modules/Chapter/service/Chapter.service.js';
 import { lessonService } from '../Modules/Lesson/service/Lesson.service.js';
 import { quizService } from '../Modules/Quiz/service/Quiz.service.js';
+import { enrollmentService } from '../Modules/Enrollement/service/Enrollement.service.js';
 import { ChapterPermission } from '../Modules/Chapter/service/ChapterPermission.js';
 import { LessonPermission } from '../Modules/Lesson/service/LessonPermission.js';
 import { QuizPermission } from '../Modules/Quiz/service/QuizPermission.js';
@@ -21,6 +22,28 @@ export class CourseContentOrchestrator {
    * @param {string} courseId - Course ID
    * @returns {{Promise<Object>}} Course model
    */
+  /**
+   * Lesson content for a user allowed to see it (audit #31, #35): admins, the course's
+   * instructor, enrolled students, and active subscribers for system courses.
+   * Unpublished lessons: admins and the instructor only.
+   */
+  async getLessonContent(user, lessonId) {
+    const lesson = await lessonService.getLessonContentInternal(lessonId);
+    if (!lesson) throw Object.assign(new Error('Lesson not found'), { status: 404 });
+    const course = await courseService.getCourseByIdInternal(lesson.courseId);
+    if (!course) throw Object.assign(new Error('Lesson not found'), { status: 404 });
+
+    const isStaff = user.isAdmin === true || course.instructorId === user.uid;
+    if (isStaff) return lesson;
+    if (!lesson.isPublished) throw Object.assign(new Error('Lesson not found'), { status: 404 });
+
+    const enrolled = await enrollmentService.checkUserEnrollment(user.uid, course.courseId);
+    const subscribed = course.isSystemCourse && user.profile?.hasActiveSubscription === true;
+    if (enrolled || subscribed) return lesson;
+
+    throw Object.assign(new Error('Enroll in this course to access its lessons'), { status: 403 });
+  }
+
   async _getCourseOrThrow(courseId) {
     const course = await courseService.getCourseByIdInternal(courseId);
     if (!course) {

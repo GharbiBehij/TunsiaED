@@ -210,6 +210,9 @@ export const world = {
   },
 
   lessonRepository: {
+    async findByLessonId(lessonId) {
+      return world.lessons.find((l) => l.lessonId === lessonId) || null;
+    },
     async findLessonsByCourse(courseId) {
       return world.lessons.filter((l) => l.courseId === courseId);
     },

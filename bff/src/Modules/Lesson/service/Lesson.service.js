@@ -48,6 +48,12 @@ export class LessonService {
   }
 
   // Get a single lesson by ID (public)
+  /** Lesson with its content (internal: callers check access first). */
+  async getLessonContentInternal(lessonId) {
+    const raw = await lessonRepository.findByLessonId(lessonId);
+    return raw ? LessonMapper.toContentModel(raw.lessonId || raw.id || lessonId, raw) : null;
+  }
+
   async getLessonById(lessonId) {
     const raw = await lessonRepository.findByLessonId(lessonId);
     return this._toModel(raw);

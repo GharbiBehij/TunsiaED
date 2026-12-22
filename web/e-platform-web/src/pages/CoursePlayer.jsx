@@ -1,7 +1,9 @@
 // src/pages/CoursePlayer.jsx - Course learning interface
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useCourseById, useChaptersByCourse, useLessonsByCourse } from '../hooks';
+import { useAuth } from '../context/AuthContext';
+import LessonService from '../services/lessonService';
 
 export default function CoursePlayer() {
   const { courseId } = useParams();
@@ -10,6 +12,21 @@ export default function CoursePlayer() {
   const { data: lessons = [], isLoading: lessonsLoading } = useLessonsByCourse(courseId);
   const [selectedLesson, setSelectedLesson] = useState(null);
   const [expandedChapters, setExpandedChapters] = useState({});
+  const { token } = useAuth();
+  const [lessonContent, setLessonContent] = useState({ status: 'idle' });
+  const lessonKey = (lesson) => lesson?.lessonId || lesson?.id;
+
+  // Content is served only to enrolled students and subscribers.
+  useEffect(() => {
+    const id = lessonKey(selectedLesson);
+    if (!id || !token) return;
+    let cancelled = false;
+    setLessonContent({ status: 'loading' });
+    LessonService.getLessonContent(id, token)
+      .then((data) => !cancelled && setLessonContent({ status: 'ready', data }))
+      .catch((error) => !cancelled && setLessonContent({ status: 'error', message: error.message }));
+    return () => { cancelled = true; };
+  }, [selectedLesson, token]);
 
   const toggleChapter = (chapterId) => {
     setExpandedChapters(prev => ({
@@ -96,10 +113,10 @@ export default function CoursePlayer() {
                       <div className="ml-4 space-y-1">
                         {lessonsByChapter[chapter.id]?.map((lesson) => (
                           <button
-                            key={lesson.id}
+                            key={lessonKey(lesson)}
                             onClick={() => setSelectedLesson(lesson)}
                             className={`w-full text-left p-2 rounded-lg transition-colors ${
-                              selectedLesson?.id === lesson.id
+                              lessonKey(selectedLesson) === lessonKey(lesson)
                                 ? 'bg-primary/10 text-primary'
                                 : 'hover:bg-neutral-light/10 dark:hover:bg-neutral-dark/10 text-text-light/70 dark:text-text-dark/70'
                             }`}
@@ -126,9 +143,20 @@ export default function CoursePlayer() {
                   <p className="text-text-light/70 dark:text-text-dark/70 mb-4">
                     {selectedLesson.description}
                   </p>
-                  <div className="whitespace-pre-wrap text-text-light dark:text-text-dark">
-                    {selectedLesson.content}
-                  </div>
+                  {lessonContent.status === 'loading' && <p>Loading lesson…</p>}
+                  {lessonContent.status === 'error' && <p className="text-red-600">{lessonContent.message}</p>}
+                  {lessonContent.status === 'ready' && (
+                    <>
+                      {lessonContent.data.videoUrl && (
+                        <a href={lessonContent.data.videoUrl} target="_blank" rel="noreferrer" className="text-primary underline">
+                          Watch the lesson video
+                        </a>
+                      )}
+                      <div className="whitespace-pre-wrap text-text-light dark:text-text-dark mt-4">
+                        {lessonContent.data.content}
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
             ) : (

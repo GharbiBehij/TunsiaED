@@ -69,6 +69,7 @@ export const CourseMapper = {
       title: entity.title,
       description: entity.description,
       instructorId: entity.instructorId,
+      isSystemCourse: entity.isSystemCourse === true,
       instructorName: entity.instructorName,
       category: entity.category,
       level: entity.level,

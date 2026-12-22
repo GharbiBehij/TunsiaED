@@ -54,11 +54,11 @@ Severity: **S1** = paid content obtainable for free / data exposure, **S2** = wr
 | 28 | `Cart.controller.js#checkout` | `paymentService` never imported → `POST /cart/checkout` always crashed. **Fixed in Phase 2.** |
 | 29 | `Enrollement.dao.js`, `Admin.dao.js:86`, `Instructor.dao.js:264` | Dashboards sort enrollments by `enrolledAt`; the DAO wrote only `enrollmentDate`. Firestore leaves out documents missing the sort field, so recent-enrollment lists were empty. **Fixed in Phase 4.** |
 | 30 | `PromoCode.dao.js` | `admin` used without import → every promo write crashes. Open. |
-| 31 | `Lesson.mapper.js` | Lessons have no content fields → no course content can exist. Open. |
-| 32 | `Progress.service#updateProgress` | Students can set their own progress `completed: true` → self-awarded certificates. Open. |
-| 33 | Purchase flows | Promo codes are never applied to a price. Open. |
-| 34 | `auth.middleware.js` | Bans not enforced; tokens valid up to 1 h after a ban. Open. |
-| 35 | Content access | Subscriptions never checked by the API and never expire. Open. |
+| 31 | `Lesson.mapper.js` | Lessons have no content fields → no course content can exist. **Fixed: lessons store content/video/resources; `GET /lesson/:id/content` serves them after an access check; player wired.** |
+| 32 | `Progress.service#updateProgress` | Students can set their own progress `completed: true` → self-awarded certificates. **Fixed: completion derived on the server from published lessons.** |
+| 33 | Purchase flows | Promo codes are never applied to a price. **Fixed: promo codes priced on the server; usage counted on fulfillment.** |
+| 34 | `auth.middleware.js` | Bans not enforced; tokens valid up to 1 h after a ban. **Fixed: banned profiles refused on every request.** |
+| 35 | Content access | Subscriptions never checked by the API and never expire. **Fixed: expired subscriptions are inactive; system-course content requires an active subscription on the server.** |
 
 ---
 

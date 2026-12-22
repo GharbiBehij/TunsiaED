@@ -1,3 +1,4 @@
+import { courseContentOrchestrator } from '../../../orchestrators/CourseContent.orchestrator.js';
 // Controllers for Lesson HTTP endpoints.
 import { lessonService } from '../service/Lesson.service.js';
 import { userRepository } from '../../User/repository/User.repository.js';
@@ -29,6 +30,16 @@ export const createLesson = async (req, res) => {
       return res.status(404).json({ error: err.message });
     }
     res.status(500).json({ error: err.message });
+  }
+};
+
+// Full lesson content, after an access check (enrolled, subscriber, instructor, admin).
+export const getLessonContent = async (req, res) => {
+  try {
+    const lesson = await courseContentOrchestrator.getLessonContent(req.user, req.params.lessonId);
+    res.json(lesson);
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message });
   }
 };
 
@@ -127,6 +138,7 @@ export const deleteLesson = async (req, res) => {
 export const lessonController = {
   createLesson,
   getLessonById,
+  getLessonContent,
   getLessonsByChapter,
   getLessonsByCourse,
   getAllLessons,

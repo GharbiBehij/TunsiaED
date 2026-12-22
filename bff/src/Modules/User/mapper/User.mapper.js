@@ -111,7 +111,11 @@ export const UserMapper = {
       birthPlace: entity.birthPlace,
       level: entity.level,
       bio: entity.bio,
-      hasActiveSubscription: entity.hasActiveSubscription || false,
+      // A subscription past its expiry is inactive, wherever it is read (audit #35).
+      hasActiveSubscription:
+        entity.hasActiveSubscription === true &&
+        (!entity.subscriptionExpiresAt ||
+          (entity.subscriptionExpiresAt?.toDate?.() ?? new Date(entity.subscriptionExpiresAt)) > new Date()),
       activePlanId: entity.activePlanId || null,
       subscriptionExpiresAt: entity.subscriptionExpiresAt?.toDate?.()
         ? entity.subscriptionExpiresAt.toDate().toISOString()

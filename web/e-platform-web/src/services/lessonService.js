@@ -35,6 +35,20 @@ class LessonService {
   }
 
   /**
+   * Fetches a lesson with its content (server checks enrollment or subscription)
+   * @param {string} lessonId
+   * @param {string} token - Authentication token
+   */
+  static async getLessonContent(lessonId, token) {
+    const res = await fetch(`${API_URL}/api/v1/lesson/${lessonId}/content`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || 'Failed to load lesson content');
+    return body;
+  }
+
+  /**
    * Creates a new lesson
    * @param {Object} lessonData - Lesson creation data
    * @param {string} token - Authentication token

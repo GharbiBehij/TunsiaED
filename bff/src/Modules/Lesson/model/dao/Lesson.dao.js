@@ -25,6 +25,9 @@ export class LessonDao {
       order: data.order ?? 0,
       durationMinutes: data.durationMinutes ?? null,
       isPublished: data.isPublished ?? false,
+      content: data.content ?? null,
+      videoUrl: data.videoUrl ?? null,
+      resources: Array.isArray(data.resources) ? data.resources : [],
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -41,6 +44,9 @@ export class LessonDao {
   async updateLesson(lessonId, data) {
     const update = { updatedAt: new Date() };
     if (data.title !== undefined) update.title = data.title;
+    if (data.content !== undefined) update.content = data.content;
+    if (data.videoUrl !== undefined) update.videoUrl = data.videoUrl;
+    if (data.resources !== undefined) update.resources = Array.isArray(data.resources) ? data.resources : [];
     if (data.order !== undefined) update.order = data.order;
     if (data.durationMinutes !== undefined) update.durationMinutes = data.durationMinutes;
     if (data.isPublished !== undefined) update.isPublished = data.isPublished;

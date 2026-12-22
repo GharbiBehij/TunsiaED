@@ -22,6 +22,9 @@ export const LessonMapper = {
       order: model.order ?? 0,
       durationMinutes: model.durationMinutes ?? null,
       isPublished: model.isPublished ?? false,
+      content: model.content ?? null,
+      videoUrl: model.videoUrl ?? null,
+      resources: Array.isArray(model.resources) ? model.resources : [],
       createdAt: now,
       updatedAt: now,
     };
@@ -42,6 +45,9 @@ export const LessonMapper = {
     if (model.order !== undefined) updates.order = model.order;
     if (model.durationMinutes !== undefined) updates.durationMinutes = model.durationMinutes;
     if (model.isPublished !== undefined) updates.isPublished = model.isPublished;
+    if (model.content !== undefined) updates.content = model.content;
+    if (model.videoUrl !== undefined) updates.videoUrl = model.videoUrl;
+    if (model.resources !== undefined) updates.resources = Array.isArray(model.resources) ? model.resources : [];
 
     return updates;
   },
@@ -79,6 +85,19 @@ export const LessonMapper = {
    * @param {Array<{id: string, ...entity}>} entities - Array of Firestore entities with IDs
    * @returns {Array<import('../model/Lesson.model.js').LessonModel>}
    */
+  /**
+   * Full lesson including its content. Only for callers that passed an access check.
+   */
+  toContentModel(lessonId, entity) {
+    if (!entity) return null;
+    return {
+      ...this.toModel(lessonId, entity),
+      content: entity.content ?? null,
+      videoUrl: entity.videoUrl ?? null,
+      resources: entity.resources || [],
+    };
+  },
+
   toModels(entities) {
     if (!Array.isArray(entities)) return [];
     return entities.map(entity => this.toModel(entity.lessonId || entity.id, entity)).filter(Boolean);
