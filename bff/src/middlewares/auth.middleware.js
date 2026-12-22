@@ -34,6 +34,11 @@ export const authenticate = async (req, res, next) => {
       userProfile = null;
     }
 
+    // Bans apply at once: admin bans clear the cached profile (audit #14, #34).
+    if (userProfile?.banned) {
+      return res.status(403).json({ error: 'Account suspended' });
+    }
+
     req.user = {
       uid: decodedToken.uid,
       email: decodedToken.email,

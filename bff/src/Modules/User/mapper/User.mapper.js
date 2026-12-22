@@ -106,6 +106,7 @@ export const UserMapper = {
       isInstructor: entity.isInstructor || false,
       isStudent: entity.isStudent || false,
       instructorStatus: entity.instructorStatus || null,
+      banned: entity.banned === true,
       birthDate: entity.birthDate,
       birthPlace: entity.birthPlace,
       level: entity.level,
