@@ -3,6 +3,16 @@ import { progressRepository } from '../repository/Progress.repository.js';
 import { ProgressPermission } from './ProgressPermission.js';
 import { ProgressMapper } from '../mapper/Progress.mapper.js';
 
+import { lessonRepository } from '../../Lesson/repository/Lesson.repository.js';
+
+// Fields only the server may set: completion is derived, never claimed (audit #32).
+const SERVER_OWNED = ['completed', 'completedAt', 'progress', 'completedItems', 'totalItems', 'userId', 'enrollmentId', 'moduleId', 'moduleType'];
+
+async function publishedLessonIds(courseId) {
+  const lessons = await lessonRepository.findLessonsByCourse(courseId);
+  return new Set(lessons.filter((l) => l.isPublished !== false).map((l) => l.lessonId || l.id));
+}
+
 export class ProgressService {
   /**
    * Convert raw progress data to model
@@ -155,7 +165,8 @@ export class ProgressService {
       throw new Error('Unauthorized');
     }
 
-    const updated = await progressRepository.updateProgress(progressId, updateData);
+    const allowed = Object.fromEntries(Object.entries(updateData || {}).filter(([key]) => !SERVER_OWNED.includes(key)));
+    const updated = await progressRepository.updateProgress(progressId, allowed);
     return this._toModel(updated);
   }
 
@@ -176,7 +187,26 @@ export class ProgressService {
       throw new Error('Unauthorized');
     }
 
-    const updated = await progressRepository.markItemCompleted(progressId, itemId);
+    if (raw.moduleType !== 'course') {
+      const updated = await progressRepository.markItemCompleted(progressId, itemId);
+      return this._toModel(updated);
+    }
+
+    // Course progress counts only the course's published lessons, recomputed each time.
+    const lessonIds = await publishedLessonIds(raw.moduleId);
+    if (!lessonIds.has(itemId)) {
+      throw Object.assign(new Error('Not a lesson of this course'), { status: 400 });
+    }
+    const completedItems = [...new Set([...(raw.completedItems || []).filter((id) => lessonIds.has(id)), itemId])];
+    const progress = Math.floor((completedItems.length / lessonIds.size) * 100);
+    const completed = progress >= 100;
+    const updated = await progressRepository.updateProgress(progressId, {
+      completedItems,
+      totalItems: lessonIds.size,
+      progress,
+      completed,
+      completedAt: completed ? raw.completedAt || new Date() : null,
+    });
     return this._toModel(updated);
   }
 

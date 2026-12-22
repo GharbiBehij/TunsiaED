@@ -18,6 +18,8 @@ export const world = {
   transactions: new Map(),
   plans: [],
   promoCodes: new Map(),
+  progress: new Map(),
+  lessons: [],
   emails: [],
   claims: new Map(), // uid -> custom claims set through the Admin SDK
   failOnce: new Set(), // e.g. 'createEnrollment': the next call throws once
@@ -32,6 +34,8 @@ export const world = {
     this.transactions.clear();
     this.plans.length = 0;
     this.promoCodes.clear();
+    this.progress.clear();
+    this.lessons.length = 0;
     this.emails.length = 0;
     this.claims.clear();
     this.failOnce.clear();
@@ -184,6 +188,30 @@ export const world = {
     },
     async findTransactionsByPayment(paymentId) {
       return [...world.transactions.values()].filter((t) => t.paymentId === paymentId);
+    },
+  },
+
+  progressRepository: {
+    async getProgressById(progressId) {
+      return world.progress.get(progressId) || null;
+    },
+    async updateProgress(progressId, updates) {
+      const raw = { ...world.progress.get(progressId), ...updates };
+      world.progress.set(progressId, raw);
+      return raw;
+    },
+    async markItemCompleted(progressId, itemId) {
+      // Mirrors the DAO's arithmetic.
+      const p = world.progress.get(progressId);
+      const completedItems = [...new Set([...(p.completedItems || []), itemId])];
+      const progress = Math.floor((completedItems.length / (p.totalItems || 1)) * 100);
+      return this.updateProgress(progressId, { completedItems, progress, completed: progress >= 100 });
+    },
+  },
+
+  lessonRepository: {
+    async findLessonsByCourse(courseId) {
+      return world.lessons.filter((l) => l.courseId === courseId);
     },
   },
 

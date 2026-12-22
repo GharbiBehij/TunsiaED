@@ -63,7 +63,7 @@ Modules: Admin, Cart, Certificate, Chapter, Course, Enrollement, Instructor, Les
 
 ## 7. Known, tolerated deviations
 Agents must not "fix" these unless a task says so. The production defects themselves are tracked in `docs/audit/production-failures.md`.
-- Services import other modules' repositories/mappers: Admin→Course, User; Cart→Course; Chapter→Course; Lesson→Chapter, Course; Quiz→Course, Lesson.
+- Services import other modules' repositories/mappers: Admin→Course, User; Cart→Course; Chapter→Course; Lesson→Chapter, Course; Quiz→Course, Lesson; Progress→Lesson (completion is derived from published lessons).
 - `core/mappers/index.js` re-exports every module's mapper (exception in `infrastructure-is-a-leaf`).
 - `Modules/Progress/index.js` and `Modules/Enrollement/index.js` re-export their DAO (exception in `dao-only-from-repository`).
 - Module folder casing is inconsistent (`Api`/`api`, `Model`/`model`, `Repository`/`repository`, `Enrollement`); rules accept both.
