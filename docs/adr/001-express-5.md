@@ -1,6 +1,6 @@
 # 001 — Upgrade the backend from Express 4 to Express 5
 
-Status: Proposed
+Status: Accepted
 Date: 2026-12-19
 Supersedes: none
 
