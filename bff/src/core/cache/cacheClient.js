@@ -121,6 +121,19 @@ if (process.env.REDIS_ENABLED === 'true') {
 }
 
 /**
+ * Delete every key matching a glob pattern using SCAN (non-blocking, paged),
+ * never KEYS, which blocks Redis while it walks the whole keyspace.
+ */
+export async function deleteByPattern(client, pattern) {
+  let cursor = '0';
+  do {
+    const [next, keys] = await client.scan(cursor, 'MATCH', pattern, 'COUNT', 200);
+    if (keys.length) await client.del(...keys);
+    cursor = next;
+  } while (cursor !== '0');
+}
+
+/**
  * Central cache client with standardized methods
  * All cache operations should use this client for consistency
  * Falls back to no-op when Redis is not available
@@ -185,10 +198,7 @@ export const cacheClient = {
   async delPattern(pattern) {
     if (!redis || !redisEnabled) return;
     try {
-      const keys = await redis.keys(pattern);
-      if (keys.length > 0) {
-        await redis.del(...keys);
-      }
+      await deleteByPattern(redis, pattern);
     } catch (err) {
       console.warn('Cache delPattern error:', err.message);
     }
@@ -202,13 +212,8 @@ export const cacheClient = {
   async delPatterns(patterns) {
     if (!redis || !redisEnabled) return;
     try {
-      const allKeys = [];
       for (const pattern of patterns) {
-        const keys = await redis.keys(pattern);
-        allKeys.push(...keys);
-      }
-      if (allKeys.length > 0) {
-        await redis.del(...allKeys);
+        await deleteByPattern(redis, pattern);
       }
     } catch (err) {
       console.warn('Cache delPatterns error:', err.message);
