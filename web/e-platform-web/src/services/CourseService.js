@@ -60,7 +60,7 @@ class CourseService {
    * @returns {Promise<Object>} Created course data
    */
   static async createCourse(courseData, token) {
-    const res = await fetch(`${API_URL}/api/v1/course`, {
+    const res = await fetch(`${API_URL}/api/v1/course/onboard`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
